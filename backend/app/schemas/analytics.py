@@ -1,6 +1,9 @@
 from datetime import date as Date
+from typing import Annotated, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints
+
+from app.models.page_view import REFERRER_HOST_MAX_LENGTH, TRACKED_PATHS
 
 
 class AnalyticsRangeDTO(BaseModel):
@@ -39,3 +42,38 @@ class LineAnalyticsDTO(BaseModel):
     confidence_avg: float | None
     series: list[AnalyticsDayDTO]
     suppression_threshold: int
+
+
+class WebsiteDayDTO(BaseModel):
+    date: Date
+    page_views: int
+    visitors: int
+
+
+class WebsiteAnalyticsDTO(BaseModel):
+    range: AnalyticsRangeDTO
+    page_views: int
+    # Visitors are counted once per day: the hash salt changes at local midnight.
+    visitors: int
+    visits: int
+    avg_visit_seconds: float | None
+    pages: list[AnalyticsBucketDTO]
+    sources: list[AnalyticsBucketDTO]
+    series: list[WebsiteDayDTO]
+    suppression_threshold: int
+    retention_days: int
+
+
+class PageViewInputDTO(BaseModel):
+    path: Literal[TRACKED_PATHS]  # type: ignore[valid-type]
+    # The browser's URL.hostname, which is already lowercase.
+    referrer_host: (
+        Annotated[
+            str,
+            StringConstraints(
+                max_length=REFERRER_HOST_MAX_LENGTH,
+                pattern=r"^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$",
+            ),
+        ]
+        | None
+    ) = None

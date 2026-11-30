@@ -12,8 +12,9 @@ from app.database import get_db
 from app.dependencies.auth import require_coordinator
 from app.errors import AppError
 from app.models.messaging import Channel
-from app.schemas.analytics import AnalyticsRangeDTO, LineAnalyticsDTO
+from app.schemas.analytics import AnalyticsRangeDTO, LineAnalyticsDTO, WebsiteAnalyticsDTO
 from app.services.analytics import line_analytics
+from app.services.page_views import website_analytics
 
 router = APIRouter(
     prefix="/admin/analytics",
@@ -48,6 +49,11 @@ def get_line_analytics(
     db: Database, dates: DateRange, channel: Channel | None = None
 ) -> LineAnalyticsDTO:
     return line_analytics(db, dates.start, dates.end, channel)
+
+
+@router.get("/website", response_model=WebsiteAnalyticsDTO)
+def get_website_analytics(db: Database, dates: DateRange) -> WebsiteAnalyticsDTO:
+    return website_analytics(db, dates.start, dates.end)
 
 
 @router.get("/line.csv", response_class=Response, responses={200: {"content": {"text/csv": {}}}})

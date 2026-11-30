@@ -1,14 +1,12 @@
 import { Suspense, type ReactNode } from "react";
 
-import { WebsiteAnalytics } from "@/components/analytics/WebsiteAnalytics";
-
+import { PageViewBeacon } from "@/components/analytics/PageViewBeacon";
 import { Footer } from "@/components/layout/Footer";
 import { Header } from "@/components/layout/Header";
 import { StatusBanner } from "@/components/layout/StatusBanner";
 
 export default function PublicLayout({ children }: { children: ReactNode }) {
-  const scriptUrl = process.env.WEBSITE_ANALYTICS_SCRIPT_URL?.trim();
-  const siteId = process.env.WEBSITE_ANALYTICS_SITE_ID?.trim();
+  const analyticsEnabled = process.env.WEBSITE_ANALYTICS_ENABLED === "true";
 
   return (
     <>
@@ -28,9 +26,10 @@ export default function PublicLayout({ children }: { children: ReactNode }) {
         {children}
       </main>
       <Footer />
-      {scriptUrl && siteId && (
+      {analyticsEnabled && (
+        // usePathname can suspend under dynamic routes with cacheComponents.
         <Suspense fallback={null}>
-          <WebsiteAnalytics scriptUrl={scriptUrl} siteId={siteId} />
+          <PageViewBeacon />
         </Suspense>
       )}
     </>

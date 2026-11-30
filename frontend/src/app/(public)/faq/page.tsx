@@ -20,8 +20,8 @@ export default async function FaqPage() {
       <FitGuide guide={guide} />
       <FaqAccordion faqs={faqs} />
       <p className="text-muted-foreground">
-        We use cookieless analytics to understand how visitors find and use our
-        public pages. Chat activity is excluded from website analytics.
+        We count visits to our public pages to learn how people find us. This
+        uses no cookies, stores no IP addresses, and never includes chats.
       </p>
     </div>
   );
