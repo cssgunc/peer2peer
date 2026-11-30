@@ -39,10 +39,16 @@ export type InboxItem = {
   needs_report: boolean;
 };
 
-export function useInbox() {
+export function fetchInbox() {
+  return apiFetch<InboxItem[]>("/api/portal/inbox");
+}
+
+/** Newest activity first, as the API sorts it. Pass `enabled: false` off shift (the API returns 403). */
+export function useInbox({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: inboxQueryKey,
-    queryFn: () => apiFetch<InboxItem[]>("/api/portal/inbox"),
+    queryFn: fetchInbox,
+    enabled,
   });
 }
 
@@ -84,8 +90,12 @@ export type PortalConversation = {
   messages: PortalMessage[];
 };
 
-export function fetchInbox() {
-  return apiFetch<InboxItem[]>("/api/portal/inbox");
+export function useConversation(id: string) {
+  return useQuery({
+    queryKey: conversationQueryKey(id),
+    queryFn: () =>
+      apiFetch<PortalConversation>(`/api/portal/conversations/${id}`),
+  });
 }
 
 export type Guide = components["schemas"]["ContentBlockDTO"];
@@ -140,5 +150,108 @@ export function useEscalation(id: string, enabled: boolean) {
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
+  });
+}
+
+// Mirrors FeedbackDTO in backend/app/schemas/feedback.py. created_on is a date-only "YYYY-MM-DD".
+export type Feedback = {
+  id: string;
+  body: string;
+  created_on: string;
+  read: boolean;
+};
+
+export type FeedbackFilter = "all" | "unread" | "read";
+
+// The inbox list and the nav's unread count both live under this prefix, so one
+// invalidation refreshes both.
+export const feedbackQueryKey = ["admin-feedback"] as const;
+
+function feedbackQuery(filter: FeedbackFilter) {
+  return {
+    queryKey: [...feedbackQueryKey, filter] as const,
+    queryFn: () =>
+      apiFetch<Feedback[]>(
+        filter === "all"
+          ? "/api/admin/feedback"
+          : `/api/admin/feedback?unread=${filter === "unread"}`,
+      ),
+  };
+}
+
+export function useFeedback(filter: FeedbackFilter) {
+  return useQuery(feedbackQuery(filter));
+}
+
+/** No count endpoint, so this counts the Unread list; it shares that filter's cache entry. */
+export function useFeedbackUnreadCount({
+  enabled = true,
+}: { enabled?: boolean } = {}) {
+  return useQuery({
+    ...feedbackQuery("unread"),
+    select: (items: Feedback[]) => items.length,
+    enabled,
+  });
+}
+
+// Mirrors AdminSiteSettingsDTO in backend/app/schemas/settings.py.
+export type AdminSiteSetting = {
+  key: string;
+  value: unknown;
+  description: string;
+  public: boolean;
+  updated_by: string | null;
+  updated_at: string | null;
+};
+
+export const adminSettingsQueryKey = ["admin-settings"] as const;
+
+export function useAdminSetting<T>(key: string) {
+  return useQuery({
+    queryKey: adminSettingsQueryKey,
+    queryFn: () => apiFetch<AdminSiteSetting[]>("/api/admin/settings"),
+    select: (settings) =>
+      settings.find((setting) => setting.key === key)?.value as T | undefined,
+  });
+}
+
+// Mirrors LineAnalyticsDTO in backend/app/schemas/analytics.py. Dates are date-only "YYYY-MM-DD".
+export type AnalyticsBucket = { label: string; count: number };
+
+export type LineAnalytics = {
+  range: { start: string; end: string };
+  conversations_total: number;
+  by_channel: Record<string, number>;
+  first_response_seconds: { median: number | null; p90: number | null };
+  duration_seconds: { median: number | null };
+  message_count: { median: number | null };
+  after_hours_attempts: number;
+  topics: AnalyticsBucket[];
+  outcomes: AnalyticsBucket[];
+  confidence_avg: number | null;
+  series: { date: string; conversations: number }[];
+  suppression_threshold: number;
+};
+
+export type AnalyticsChannel = "web" | "sms";
+
+export type LineAnalyticsParams = {
+  start: string;
+  end: string;
+  channel: AnalyticsChannel | null;
+};
+
+/** Pass `enabled: false` while the range is invalid, so no request is sent. */
+export function useLineAnalytics(
+  { start, end, channel }: LineAnalyticsParams,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  const query = new URLSearchParams({ start, end });
+  if (channel) query.set("channel", channel);
+  return useQuery({
+    queryKey: ["admin-analytics", "line", start, end, channel] as const,
+    queryFn: () =>
+      apiFetch<LineAnalytics>(`/api/admin/analytics/line?${query}`),
+    enabled,
   });
 }
