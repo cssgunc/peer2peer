@@ -12,6 +12,7 @@ from app.models import (
     Message,
     Texter,
 )
+from app.services.page_views import purge_page_views
 from app.services.site_settings import get_setting
 
 # One batch per run keeps each transaction short; the runner calls this every minute,
@@ -20,7 +21,8 @@ PURGE_BATCH_SIZE = 500
 
 
 def purge_expired_content(db: Session, now: datetime) -> int:
-    """Delete expired message content, unlink texters, and drop expired sessions and feedback.
+    """Delete expired message content, unlink texters, and drop expired sessions, feedback,
+    and page views.
 
     Conversation rows and reports stay so analytics keep working (TDD 4.6.7). Conversations
     with an escalation that isn't closed are skipped and purged once it closes.
@@ -63,5 +65,6 @@ def purge_expired_content(db: Session, now: datetime) -> int:
         )
     db.execute(delete(AuthSession).where(AuthSession.expires_at < now))
     db.execute(delete(FeedbackSubmission).where(FeedbackSubmission.created_at < feedback_cutoff))
+    purge_page_views(db, now)
     db.flush()
     return len(conversation_ids)

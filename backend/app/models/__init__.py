@@ -18,6 +18,7 @@ from app.models.messaging import (
     MessageSender,
     Texter,
 )
+from app.models.page_view import PageView
 from app.models.report import (
     ConversationReport,
     ConversationReportTopic,
@@ -49,6 +50,7 @@ __all__ = [
     "FitGuideItem",
     "HoursException",
     "Message",
+    "PageView",
     "MessageSender",
     "Resource",
     "ResourceTag",

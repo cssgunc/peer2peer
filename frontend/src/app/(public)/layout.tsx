@@ -1,10 +1,13 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
+import { PageViewBeacon } from "@/components/analytics/PageViewBeacon";
 import { Footer } from "@/components/layout/Footer";
 import { Header } from "@/components/layout/Header";
 import { StatusBanner } from "@/components/layout/StatusBanner";
 
 export default function PublicLayout({ children }: { children: ReactNode }) {
+  const analyticsEnabled = process.env.WEBSITE_ANALYTICS_ENABLED === "true";
+
   return (
     <>
       <a
@@ -23,6 +26,12 @@ export default function PublicLayout({ children }: { children: ReactNode }) {
         {children}
       </main>
       <Footer />
+      {analyticsEnabled && (
+        // usePathname can suspend under dynamic routes with cacheComponents.
+        <Suspense fallback={null}>
+          <PageViewBeacon />
+        </Suspense>
+      )}
     </>
   );
 }

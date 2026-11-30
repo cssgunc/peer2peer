@@ -89,7 +89,7 @@ Each goal has a measurable check that doubles as an acceptance criterion.
  Student (SMS) ─────┼──▶ Twilio ──(webhook, signed)────────────────────────────▶│                             │
                     │         ◀──(REST API, outbound SMS)─────────────────────────┘                             │
                     └─────────────────────────────────────────────────────────────────────────────────────────┘
-                      Privacy-friendly web analytics (Plausible / Umami) ◀── page views only, no cookies
+                      Website analytics: public page views stored in our own Postgres, no cookies, no third party
 ```
 
 - **Frontend (Next.js 16, App Router):** serves the public site and the portal. Public pages are server-rendered and cached; content edits trigger on-demand revalidation
@@ -207,7 +207,7 @@ The repo scaffold already pins the core stack. Additions are listed with their p
 - Containerization: Docker (dev container already in place)
 - Host: DigitalOcean App Platform (frontend service + backend service) and Managed PostgreSQL, HTTPS included
 - Backups: managed daily backups with 7-day point-in-time recovery
-- Web analytics: `??` Plausible (hosted, ~$9/month) vs. Umami (self-hosted on the same DB, $0 extra). Both are cookieless
+- Web analytics: `!?` built in-house on the existing backend and DB, $0 extra and no service to hand off (open question 14)
 - Domain: `!!` reuse Peer2Peer's existing domain or register the .org from the quote
 
 ### 4.5 Data Model
@@ -622,9 +622,13 @@ outbound (responder sends)
 - CSV export of aggregates for grant reports
 
 **Website analytics**
-- `??` Plausible vs. self-hosted Umami. Both are cookieless, don't track individuals, and give unique visitors, sources, and session length
-- Excluded paths: the chat page's message events and all `/portal/*` routes
-- No analytics script loads inside the portal or chat window
+- `!?` Built in-house rather than Plausible or Umami (open question 14): no third party, no extra service, and the data stays in our database
+- The public layout posts a page view to `POST /api/pageviews` for an allowlisted set of paths (`/`, `/about`, `/contact`, `/faq`, `/resources`). `/text-us`, the chat window, `/portal/*`, and `/dev/*` never send anything, and the backend rejects any other path. Browsers with Global Privacy Control or Do Not Track send nothing
+- Each row stores the path, the referring site's hostname (first view of a page load only), the time to the second, and a visitor hash. No cookies, IPs, or user agents are stored
+- Visitor hash: HMAC of IP and user agent under a random salt kept only in backend memory and replaced at local midnight. It can't be reversed or linked across days, so visitors are counted once per day
+- A visit is one visitor's views with gaps under 30 minutes; time on site is the average visit length, with one-page visits counted as zero
+- The coordinator analytics page shows page views, visitors, visits, time on site, daily page views, top pages, and sources. Sources with fewer than 5 visitors are hidden, as in line analytics
+- Raw page views are deleted after 90 days by the retention job
 
 ### 4.7 API Model
 
@@ -919,7 +923,7 @@ These are the dates by which a Peer2Peer decision has to land to keep the schedu
 | 11 | Texter token in `sessionStorage` (closing tab ends conversation) | `!?` | Peer2Peer | 4.6.2 |
 | 12 | Account creation: temp password vs. email invite (needs an email provider) | `!?` | CSSG | 4.7.6 |
 | 13 | Small-number suppression threshold for analytics (5) | `!?` | Peer2Peer | 4.6.9 |
-| 14 | Plausible vs. Umami | `??` | CSSG | 4.6.9, budget |
+| 14 | Website analytics tool: decided in-house (over Plausible or Umami) | `!?` | CSSG | 4.6.9, budget |
 | 15 | shadcn/ui, TanStack Query, Recharts, Playwright | `??` | CSSG | Frontend setup |
 | 16 | Scheduled jobs: App Platform job vs. in-process scheduler | `??` | CSSG | Retention, auto-close |
 | 17 | Coordinator MFA at launch or stretch | `??` | CSSG | 4.6.1 |

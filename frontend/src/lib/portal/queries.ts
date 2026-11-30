@@ -255,3 +255,32 @@ export function useLineAnalytics(
     enabled,
   });
 }
+
+// Mirrors WebsiteAnalyticsDTO in backend/app/schemas/analytics.py.
+export type WebsiteAnalytics = {
+  range: { start: string; end: string };
+  page_views: number;
+  visitors: number;
+  visits: number;
+  avg_visit_seconds: number | null;
+  pages: AnalyticsBucket[];
+  sources: AnalyticsBucket[];
+  series: { date: string; page_views: number; visitors: number }[];
+  suppression_threshold: number;
+  retention_days: number;
+};
+
+/** Pass `enabled: false` while the range is invalid, so no request is sent. */
+export function useWebsiteAnalytics(
+  { start, end }: { start: string; end: string },
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: ["admin-analytics", "website", start, end] as const,
+    queryFn: () =>
+      apiFetch<WebsiteAnalytics>(
+        `/api/admin/analytics/website?${new URLSearchParams({ start, end })}`,
+      ),
+    enabled,
+  });
+}

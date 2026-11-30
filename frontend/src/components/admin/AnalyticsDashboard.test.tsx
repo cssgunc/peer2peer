@@ -9,7 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { LineAnalytics } from "@/lib/portal/queries";
+import type { LineAnalytics, WebsiteAnalytics } from "@/lib/portal/queries";
 
 import { AnalyticsDashboard } from "./AnalyticsDashboard";
 
@@ -67,6 +67,22 @@ const response: LineAnalytics = {
   suppression_threshold: 5,
 };
 
+const website: WebsiteAnalytics = {
+  range: { start: "2026-10-21", end: "2026-11-19" },
+  page_views: 120,
+  visitors: 45,
+  visits: 60,
+  avg_visit_seconds: 95,
+  pages: [
+    { label: "/", count: 70 },
+    { label: "/faq", count: 50 },
+  ],
+  sources: [{ label: "search.example.com", count: 9 }],
+  series: [{ date: "2026-11-19", page_views: 120, visitors: 45 }],
+  suppression_threshold: 5,
+  retention_days: 90,
+};
+
 let queryClient: QueryClient;
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -99,7 +115,11 @@ beforeEach(() => {
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  fetchMock = vi.fn(async () => Response.json(response));
+  fetchMock = vi.fn(async (path: string) =>
+    Response.json(
+      path.startsWith("/api/admin/analytics/website?") ? website : response,
+    ),
+  );
   vi.stubGlobal("fetch", fetchMock);
 });
 
@@ -213,11 +233,34 @@ describe("AnalyticsDashboard", () => {
     );
   });
 
-  it("hides the website analytics link when no URL is configured", async () => {
+  it("shows website analytics for the same range", async () => {
+    const user = userEvent.setup();
     renderDashboard();
-    await screen.findByText("After-hours attempts");
+
+    await screen.findByText("Average time on site");
+    expect(tileValue("Page views")).toBe("120");
+    expect(tileValue("Visitors")).toBe("45");
+    expect(tileValue("Visits")).toBe("60");
+    expect(tileValue("Average time on site")).toBe("1m 35s");
+    expect(screen.getByRole("table", { name: "Pages" })).toHaveTextContent(
+      "/faq50",
+    );
     expect(
-      screen.queryByRole("link", { name: "Website analytics" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("table", { name: "Visitors by source" }),
+    ).toHaveTextContent("search.example.com9");
+    expect(
+      screen.getByText("Sites that sent fewer than 5 visitors are hidden."),
+    ).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Date range"), "7d");
+    await user.selectOptions(screen.getByLabelText("Channel"), "web");
+    const websiteRequests = fetchMock.mock.calls
+      .map(([path]) => path as string)
+      .filter((path) => path.startsWith("/api/admin/analytics/website?"));
+    // The channel filter doesn't apply, so changing it sends no new request.
+    expect(websiteRequests).toEqual([
+      "/api/admin/analytics/website?start=2026-10-21&end=2026-11-19",
+      "/api/admin/analytics/website?start=2026-11-13&end=2026-11-19",
+    ]);
   });
 });

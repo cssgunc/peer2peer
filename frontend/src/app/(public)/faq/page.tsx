@@ -19,6 +19,10 @@ export default async function FaqPage() {
       <h1 className="text-3xl font-semibold tracking-tight">FAQ</h1>
       <FitGuide guide={guide} />
       <FaqAccordion faqs={faqs} />
+      <p className="text-muted-foreground">
+        We count visits to our public pages to learn how people find us. This
+        uses no cookies, stores no IP addresses, and never includes chats.
+      </p>
     </div>
   );
 }

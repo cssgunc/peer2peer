@@ -19,6 +19,7 @@ from app.routers import (
     fit_guide,
     health,
     hours,
+    page_views,
     report,
     resources,
     settings,
@@ -87,6 +88,7 @@ app.include_router(settings.router, prefix="/api")
 app.include_router(content.router, prefix="/api")
 app.include_router(hours.router, prefix="/api")
 app.include_router(feedback.router, prefix="/api")
+app.include_router(page_views.router, prefix="/api")
 app.include_router(resources.router, prefix="/api")
 app.include_router(status.router, prefix="/api")
 app.include_router(faqs.router, prefix="/api")

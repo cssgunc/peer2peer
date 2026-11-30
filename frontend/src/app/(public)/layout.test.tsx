@@ -1,10 +1,15 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
+import { createContext, useContext } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import PublicLayout from "./layout";
 import Home from "./page";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
+const PathnameContext = createContext("/");
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => useContext(PathnameContext),
+}));
 vi.mock("@/components/content/ContactDetails", () => ({
   default: () => <p>Contact details from settings</p>,
 }));
@@ -17,6 +22,7 @@ vi.mock("@/components/layout/CrisisResources", async (importOriginal) => {
 });
 
 beforeEach(() => {
+  vi.stubEnv("WEBSITE_ANALYTICS_ENABLED", "");
   vi.stubGlobal(
     "fetch",
     vi.fn(() => new Promise<Response>(() => {})),
@@ -26,6 +32,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 describe("Public layout", () => {
@@ -66,4 +74,87 @@ describe("Public layout", () => {
       footer.getByText("Contact details from settings"),
     ).toBeInTheDocument();
   });
+});
+
+describe("Website analytics", () => {
+  const layout = (
+    <PublicLayout>
+      <h1>Public page</h1>
+    </PublicLayout>
+  );
+
+  function renderAt(path: string) {
+    return render(
+      <PathnameContext.Provider value={path}>
+        {layout}
+      </PathnameContext.Provider>,
+    );
+  }
+
+  // Only the page view beacon posts here; other fetches (status, settings) never resolve.
+  const pageViews = () =>
+    vi
+      .mocked(fetch)
+      .mock.calls.filter(([url]) => url === "/api/pageviews")
+      .map(([, init]) => JSON.parse(String(init?.body)));
+
+  beforeEach(() => {
+    vi.stubEnv("WEBSITE_ANALYTICS_ENABLED", "true");
+  });
+
+  it("reports the path and only the external referrer's host, on landing only", () => {
+    vi.spyOn(document, "referrer", "get").mockReturnValue(
+      "https://search.example.com/private/path?token=secret#fragment",
+    );
+
+    const { rerender } = renderAt("/");
+    expect(pageViews()).toEqual([
+      { path: "/", referrer_host: "search.example.com" },
+    ]);
+
+    const at = (path: string) => (
+      <PathnameContext.Provider value={path}>{layout}</PathnameContext.Provider>
+    );
+    rerender(at("/text-us"));
+    rerender(at("/faq"));
+    rerender(at("/faq"));
+    expect(pageViews()).toEqual([
+      { path: "/", referrer_host: "search.example.com" },
+      { path: "/faq", referrer_host: null },
+    ]);
+  });
+
+  it("ignores a referrer from our own site", () => {
+    vi.spyOn(document, "referrer", "get").mockReturnValue(
+      `${window.location.origin}/about`,
+    );
+    renderAt("/faq");
+    expect(pageViews()).toEqual([{ path: "/faq", referrer_host: null }]);
+  });
+
+  it.each([
+    "/text-us",
+    "/portal",
+    "/portal/admin/analytics",
+    "/dev/chat",
+    "/private-token",
+  ])("sends nothing on %s", (path) => {
+    renderAt(path);
+    expect(pageViews()).toEqual([]);
+  });
+
+  it("sends nothing when Global Privacy Control is on", () => {
+    vi.stubGlobal("navigator", { ...navigator, globalPrivacyControl: true });
+    renderAt("/");
+    expect(pageViews()).toEqual([]);
+  });
+
+  it.each(["", "false", "1"])(
+    "sends nothing when WEBSITE_ANALYTICS_ENABLED is %j",
+    (value) => {
+      vi.stubEnv("WEBSITE_ANALYTICS_ENABLED", value);
+      renderAt("/");
+      expect(pageViews()).toEqual([]);
+    },
+  );
 });

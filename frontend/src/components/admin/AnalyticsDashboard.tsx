@@ -26,13 +26,12 @@ import {
   type AnalyticsChannel,
   type LineAnalytics,
   useLineAnalytics,
+  useWebsiteAnalytics,
+  type WebsiteAnalytics,
 } from "@/lib/portal/queries";
 
 const PATH = "/portal/admin/analytics";
 const MAX_DAYS = 366;
-
-// Set by the website analytics work (#164); the link stays hidden until then.
-const WEBSITE_ANALYTICS_URL = process.env.NEXT_PUBLIC_WEBSITE_ANALYTICS_URL;
 
 const selectClass =
   "h-8 rounded-lg border border-input bg-transparent px-2 text-sm dark:bg-input/30";
@@ -216,16 +215,6 @@ export function AnalyticsDashboard() {
             Download CSV
           </a>
         )}
-        {WEBSITE_ANALYTICS_URL && (
-          <a
-            href={WEBSITE_ANALYTICS_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={buttonVariants({ variant: "link" })}
-          >
-            Website analytics
-          </a>
-        )}
       </div>
       {error === null && channel !== null && (
         <p className="text-sm text-muted-foreground">
@@ -251,6 +240,93 @@ export function AnalyticsDashboard() {
       ) : (
         <Results data={analytics.data} />
       )}
+
+      {error === null && <WebsiteSection start={start} end={end} />}
+    </div>
+  );
+}
+
+function WebsiteSection({ start, end }: { start: string; end: string }) {
+  const website = useWebsiteAnalytics({ start, end });
+
+  return (
+    <section
+      aria-labelledby="website-heading"
+      className="space-y-4 border-t pt-8"
+    >
+      <div className="space-y-1">
+        <h2 id="website-heading" className="text-xl font-semibold">
+          Website
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Cookieless page views of the public pages. The channel filter
+          doesn&apos;t apply, and chat and the portal are never counted.
+        </p>
+      </div>
+      {website.isPending ? (
+        <p role="status">Loading website analytics…</p>
+      ) : website.isError ? (
+        <div className="space-y-3">
+          <p role="alert">
+            {website.error instanceof ApiError
+              ? website.error.detail
+              : "Website analytics could not be loaded."}
+          </p>
+          <Button variant="outline" onClick={() => website.refetch()}>
+            Try again
+          </Button>
+        </div>
+      ) : (
+        <WebsiteResults data={website.data} />
+      )}
+    </section>
+  );
+}
+
+function WebsiteResults({ data }: { data: WebsiteAnalytics }) {
+  return (
+    <div className="space-y-8">
+      <p className="text-sm text-muted-foreground">
+        Page views are kept for {data.retention_days} days. A visitor is counted
+        once per day.
+      </p>
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Tile label="Page views" value={formatNumber(data.page_views)} />
+        <Tile label="Visitors" value={formatNumber(data.visitors)} />
+        <Tile label="Visits" value={formatNumber(data.visits)} />
+        <Tile
+          label="Average time on site"
+          value={formatDuration(data.avg_visit_seconds)}
+        />
+      </dl>
+
+      <ChartSection
+        title="Page views per day"
+        rows={data.series.map((day) => ({
+          label: formatDateOnly(day.date),
+          count: day.page_views,
+        }))}
+        labelHeader="Date"
+      />
+
+      <ChartSection
+        title="Pages"
+        rows={data.pages}
+        labelHeader="Page"
+        horizontal
+      />
+
+      <ChartSection
+        title="Visitors by source"
+        rows={data.sources}
+        labelHeader="Source"
+        horizontal
+        note={
+          data.page_views > 0
+            ? `Sites that sent fewer than ${data.suppression_threshold} visitors are hidden.`
+            : undefined
+        }
+      />
     </div>
   );
 }
