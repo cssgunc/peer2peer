@@ -1,6 +1,6 @@
-"""AES-GCM encryption for fields stored at rest, like message bodies and escalations (TDD 4.6.7).
+"""AES-GCM encryption for fields stored at rest, like message bodies (TDD 4.6.7).
 
-Each purpose has its own versioned keys, so a leaked message key can't read escalations.
+Each purpose has its own versioned keys, so a new purpose can get its own key later.
 Ciphertext is stored as nonce + ciphertext + tag in one column, next to the key version.
 Never log or put plaintext or keys in exception messages.
 """
@@ -18,7 +18,6 @@ NONCE_BYTES = 12
 
 class KeyPurpose(StrEnum):
     MESSAGE = "message"
-    ESCALATION = "escalation"
 
 
 def _keys(purpose: KeyPurpose) -> dict[int, str]:
@@ -26,8 +25,6 @@ def _keys(purpose: KeyPurpose) -> dict[int, str]:
     match purpose:
         case KeyPurpose.MESSAGE:
             return settings.message_keys
-        case KeyPurpose.ESCALATION:
-            return settings.escalation_keys
 
 
 def _aesgcm(purpose: KeyPurpose, key_version: int) -> AESGCM:

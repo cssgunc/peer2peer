@@ -13,8 +13,17 @@ vi.mock("@/components/chat/LineStatusNotice", () => ({
   default: () => <p>Line status</p>,
 }));
 vi.mock("@/components/chat/TextUsChat", () => ({
-  default: ({ notice }: { notice: string }) => (
-    <div data-testid="chat">{notice}</div>
+  default: ({
+    content,
+    resources,
+  }: {
+    content: { notice: string; waiting: string; closing: string };
+    resources: { name: string }[];
+  }) => (
+    <div data-testid="chat">
+      {content.notice} | {content.waiting} | {content.closing} |{" "}
+      {resources.map((resource) => resource.name).join(", ")}
+    </div>
   ),
 }));
 
@@ -32,6 +41,18 @@ function mockData(settings: Settings) {
     }
     if (path === "/api/content/chat.notice") {
       return { slug: "chat.notice", title: "Before", body_md: "The notice" };
+    }
+    if (path === "/api/content/chat.waiting") {
+      return { slug: "chat.waiting", title: "Wait", body_md: "Waiting copy" };
+    }
+    if (path === "/api/content/chat.closing") {
+      return { slug: "chat.closing", title: "Bye", body_md: "Closing copy" };
+    }
+    if (path === "/api/resources") {
+      return [
+        { id: "1", name: "988", phone: "988", url: null, is_crisis: true },
+        { id: "2", name: "Library", phone: null, url: null, is_crisis: false },
+      ];
     }
     throw new Error(`Unexpected ${path}`);
   });
@@ -63,7 +84,10 @@ describe("Text Us page", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("hi", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getByText("Line status")).toBeInTheDocument();
-    expect(screen.getByTestId("chat")).toHaveTextContent("The notice");
+    expect(screen.getByTestId("chat")).toHaveTextContent(
+      "The notice | Waiting copy | Closing copy | 988",
+    );
+    expect(screen.getByTestId("chat")).not.toHaveTextContent("Library");
     expect(screen.queryByRole("link", { name: /\d/ })).not.toBeInTheDocument();
   });
 

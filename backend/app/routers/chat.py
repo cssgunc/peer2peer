@@ -1,6 +1,6 @@
 import secrets
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
@@ -13,13 +13,34 @@ from app.channels.web import WebChatAdapter, hash_token
 from app.database import get_db
 from app.errors import AppError
 from app.events import CONVERSATION_CLOSED, Event, portal_topic, publish_after_commit, texter_topic
-from app.models import Channel, ClosedBy, Conversation, ConversationStatus, Message, Texter
-from app.schemas.chat import ChatConversationDTO, ChatMessageDTO, ChatSessionDTO, SendMessageDTO
+from app.models import (
+    Channel,
+    ClosedBy,
+    Conversation,
+    ConversationStatus,
+    ExitSurvey,
+    Message,
+    ReportOption,
+    ReportOptionKind,
+    Texter,
+)
+from app.schemas.chat import (
+    ChatConversationDTO,
+    ChatMessageDTO,
+    ChatSessionDTO,
+    ChatTopicDTO,
+    ExitSurveyInputDTO,
+    SendMessageDTO,
+    StartConversationDTO,
+)
 from app.security.rate_limit import check_rate_limit, rate_limit
-from app.services.pipeline import OPEN_STATUSES, handle_inbound
+from app.services.pipeline import OPEN_STATUSES, handle_inbound, open_conversation
+from app.services.surveys import submit_survey
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 _bearer = HTTPBearer(auto_error=False)
+# How long after a conversation closes the student can still file the exit survey.
+SURVEY_WINDOW = timedelta(hours=24)
 
 
 def get_current_texter(
@@ -31,19 +52,15 @@ def get_current_texter(
     return resolve_texter(db, credentials.credentials)
 
 
-def resolve_texter(db: Session, token: str) -> Texter:
+def resolve_texter(db: Session, token: str, *, allow_revoked: bool = False) -> Texter:
     # Serialize sends and revocation for this texter. A waiting request must recheck
     # revoked_at after the ending request commits before it can open a conversation.
-    texter = db.scalar(
-        select(Texter)
-        .where(
-            Texter.channel == Channel.WEB,
-            Texter.identity_hash == hash_token(token),
-            Texter.revoked_at.is_(None),
-        )
-        .with_for_update()
-        .execution_options(populate_existing=True)
+    query = select(Texter).where(
+        Texter.channel == Channel.WEB, Texter.identity_hash == hash_token(token)
     )
+    if not allow_revoked:
+        query = query.where(Texter.revoked_at.is_(None))
+    texter = db.scalar(query.with_for_update().execution_options(populate_existing=True))
     if texter is None:
         raise AppError(401, "invalid_token", "Invalid chat token.")
     return texter
@@ -60,7 +77,12 @@ def send_texter_message(db: Session, texter: Texter, payload: object) -> ChatMes
     # No raw token is retained, and switching transports cannot bypass the limit.
     check_rate_limit("chat-messages", texter.identity_hash.hex(), 20, 60)
     result = handle_inbound(
-        db, WebChatAdapter.channel, texter.identity_hash, message.body, datetime.now(UTC)
+        db,
+        WebChatAdapter.channel,
+        texter.identity_hash,
+        message.body,
+        datetime.now(UTC),
+        require_open=True,
     )
     return ChatMessageDTO.from_message(result.message)
 
@@ -84,18 +106,104 @@ def create_session(db: Annotated[Session, Depends(get_db)]) -> ChatSessionDTO:
     return ChatSessionDTO(token=token)
 
 
+def _latest_conversation(db: Session, texter: Texter) -> Conversation | None:
+    return db.scalar(
+        select(Conversation)
+        .where(Conversation.texter_id == texter.id)
+        .order_by(Conversation.opened_at.desc(), Conversation.id.desc())
+        .limit(1)
+    )
+
+
+def _conversation_dto(
+    db: Session, conversation: Conversation, messages: list[Message]
+) -> ChatConversationDTO:
+    return ChatConversationDTO(
+        id=conversation.id,
+        status=conversation.status,
+        closed_by=conversation.closed_by,
+        survey_submitted=db.scalar(
+            select(ExitSurvey.id).where(ExitSurvey.conversation_id == conversation.id)
+        )
+        is not None,
+        messages=[ChatMessageDTO.from_message(message) for message in messages],
+    )
+
+
+@router.get("/topics", response_model=list[ChatTopicDTO])
+def list_topics(db: Annotated[Session, Depends(get_db)]) -> list[ChatTopicDTO]:
+    """Active topics for the optional pre-chat question; the same list responders tag with."""
+    options = db.scalars(
+        select(ReportOption)
+        .where(ReportOption.kind == ReportOptionKind.TOPIC, ReportOption.is_active.is_(True))
+        .order_by(ReportOption.display_order, ReportOption.id)
+    )
+    return [ChatTopicDTO(id=option.id, label=option.label) for option in options]
+
+
+@router.post("/conversation", response_model=ChatConversationDTO, status_code=201)
+def start_conversation(
+    payload: StartConversationDTO,
+    texter: Annotated[Texter, Depends(get_current_texter)],
+    db: Annotated[Session, Depends(get_db)],
+) -> ChatConversationDTO:
+    """Open the conversation from the pre-chat form, so the student waits for a responder."""
+    conversation = open_conversation(
+        db,
+        texter,
+        datetime.now(UTC),
+        topic_ids=payload.topic_ids,
+        nickname=payload.nickname or None,
+        has_used_before=payload.has_used_before,
+    )
+    # The after-hours reply, if any, is already part of the conversation.
+    messages = list(
+        db.scalars(
+            select(Message)
+            .where(Message.conversation_id == conversation.id)
+            .order_by(Message.created_at, Message.id)
+        )
+    )
+    response = _conversation_dto(db, conversation, messages)
+    db.commit()
+    return response
+
+
+@router.post("/survey", status_code=204)
+def file_survey(
+    payload: ExitSurveyInputDTO,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+    db: Annotated[Session, Depends(get_db)],
+) -> None:
+    """The student's optional exit survey. Works after "End conversation" revoked the token."""
+    if credentials is None:
+        raise AppError(401, "invalid_token", "Invalid chat token.")
+    texter = resolve_texter(db, credentials.credentials, allow_revoked=True)
+    now = datetime.now(UTC)
+    conversation = _latest_conversation(db, texter)
+    if conversation is None:
+        raise AppError(404, "no_conversation", "No conversation yet.")
+    if conversation.closed_at is not None and now - conversation.closed_at > SURVEY_WINDOW:
+        raise AppError(409, "survey_closed", "This survey is no longer open.")
+    submit_survey(
+        db,
+        conversation,
+        now,
+        helpfulness=payload.helpfulness,
+        feeling=payload.feeling,
+        use_again=payload.use_again,
+        comment=payload.comment,
+    )
+    db.commit()
+
+
 @router.get("/conversation", response_model=ChatConversationDTO)
 def get_conversation(
     texter: Annotated[Texter, Depends(get_current_texter)],
     db: Annotated[Session, Depends(get_db)],
     after: uuid.UUID | None = None,
 ) -> ChatConversationDTO:
-    conversation = db.scalar(
-        select(Conversation)
-        .where(Conversation.texter_id == texter.id)
-        .order_by(Conversation.opened_at.desc(), Conversation.id.desc())
-        .limit(1)
-    )
+    conversation = _latest_conversation(db, texter)
     if conversation is None:
         raise AppError(404, "no_conversation", "No conversation yet.")
 
@@ -109,13 +217,8 @@ def get_conversation(
             raise AppError(404, "message_not_found", "Message not found in this conversation.")
         messages = messages.where(Message.created_at > cursor.created_at)
 
-    return ChatConversationDTO(
-        id=conversation.id,
-        status=conversation.status,
-        messages=[
-            ChatMessageDTO.from_message(message)
-            for message in db.scalars(messages.order_by(Message.created_at, Message.id))
-        ],
+    return _conversation_dto(
+        db, conversation, list(db.scalars(messages.order_by(Message.created_at, Message.id)))
     )
 
 

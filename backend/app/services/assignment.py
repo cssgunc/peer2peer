@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.events import (
@@ -14,25 +14,18 @@ from app.events import (
 )
 from app.models.account import Account
 from app.models.messaging import Conversation, ConversationStatus
-from app.models.report import ConversationReport
+from app.services.intake import conversation_label, nickname
 from app.services.shifts import online_shifts
-from app.services.site_settings import get_setting
 
 
 def eligible_responders(db: Session, now: datetime) -> list[Account]:
     """Active staff with an open shift and a current heartbeat.
 
-    When report_required is on, also skips anyone with a closed conversation still unreported.
+    An unfiled post-conversation form doesn't block new conversations; it blocks ending the
+    shift instead (TDD 4.3.2).
     """
     account_ids = [shift.account_id for shift in online_shifts(db, now)]
     query = select(Account).where(Account.id.in_(account_ids), Account.is_active.is_(True))
-    if get_setting(db, "report_required"):
-        unreported = exists().where(
-            Conversation.assigned_account_id == Account.id,
-            Conversation.status == ConversationStatus.CLOSED,
-            ~exists().where(ConversationReport.conversation_id == Conversation.id),
-        )
-        query = query.where(~unreported)
     return list(db.scalars(query))
 
 
@@ -128,6 +121,7 @@ def notify_assigned(db: Session, conversation: Conversation, account: Account) -
             "data": {
                 "conversation_id": str(conversation.id),
                 "label_number": conversation.label_number,
+                "label": conversation_label(conversation.label_number, nickname(conversation)),
                 "channel": conversation.channel.value,
                 "status": conversation.status.value,
                 "opened_at": conversation.opened_at.isoformat(),

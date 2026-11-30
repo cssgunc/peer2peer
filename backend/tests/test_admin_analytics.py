@@ -4,6 +4,7 @@ from io import StringIO
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -11,12 +12,17 @@ from app.models import (
     Account,
     AccountRole,
     Channel,
+    ClosedBy,
     Conversation,
     ConversationReport,
+    ConversationReportResource,
     ConversationReportTopic,
     ConversationStatus,
+    ExitSurvey,
     ReportOption,
     ReportOptionKind,
+    SurveyFeeling,
+    SurveyUseAgain,
 )
 from tests.test_sessions import make_account, signed_in
 
@@ -70,12 +76,17 @@ def add_report(
     topics: list[ReportOption],
     outcome: ReportOption,
     confidence: int = 3,
+    *,
+    debrief: bool = False,
 ) -> None:
+    # `confidence` sets both scales; tests that need them apart set them directly.
     report = ConversationReport(
         conversation_id=conversation.id,
         account_id=account.id,
         outcome_id=outcome.id,
-        confidence=confidence,
+        went_well=confidence,
+        wellbeing=confidence,
+        debrief_requested=debrief,
         # Deliberately outside the requested window: reports follow the conversation's date.
         submitted_at=OPENED + timedelta(days=10),
     )
@@ -111,9 +122,17 @@ def test_totals_and_percentiles(db: Session, client: TestClient, coordinator: Ac
         "duration_seconds": {"median": 250.0},
         "message_count": {"median": 5.0},
         "after_hours_attempts": 2,
+        "closed_by": [],
         "topics": [],
+        "resources": [],
         "outcomes": [],
-        "confidence_avg": None,
+        "went_well_avg": None,
+        "wellbeing_avg": None,
+        "debrief_requests": None,
+        "survey_responses": 0,
+        "helpfulness_avg": None,
+        "survey_feeling": [],
+        "survey_use_again": [],
         "series": [
             {"date": "2026-11-01", "conversations": 6},
             {"date": "2026-11-02", "conversations": 0},
@@ -157,7 +176,7 @@ def test_suppression_and_channel_filter(
     assert result["by_channel"] == {"web": 5}
     assert result["topics"] == [{"label": "Academic stress", "count": 5}]
     assert result["outcomes"] == [{"label": "Felt heard", "count": 5}]
-    assert result["confidence_avg"] == pytest.approx(25 / 9)
+    assert result["wellbeing_avg"] == pytest.approx(25 / 9)
 
     web_result = client.get(URL, params={**DATES, "channel": "web"}).json()
     assert web_result["conversations_total"] == 5
@@ -165,7 +184,7 @@ def test_suppression_and_channel_filter(
     assert web_result["first_response_seconds"] == {"median": 10, "p90": 10}
     assert web_result["duration_seconds"] == {"median": 20}
     assert web_result["message_count"] == {"median": 2}
-    assert web_result["confidence_avg"] == 1
+    assert web_result["wellbeing_avg"] == 1
     assert web_result["after_hours_attempts"] == 0
     assert web_result["series"][0]["conversations"] == 5
 
@@ -174,7 +193,7 @@ def test_suppression_and_channel_filter(
     assert sms_result["by_channel"] == {}
     assert sms_result["topics"] == []
     assert sms_result["outcomes"] == []
-    assert sms_result["confidence_avg"] is None
+    assert sms_result["wellbeing_avg"] is None
     assert sms_result["first_response_seconds"] == {"median": 100, "p90": 100}
     assert sms_result["duration_seconds"] == {"median": 200}
     assert sms_result["message_count"] == {"median": 10}
@@ -193,14 +212,14 @@ def test_report_suppression_counts_reports_not_conversations(
     db.commit()
     result = client.get(URL, params=DATES).json()
     assert result["conversations_total"] == 8
-    assert result["confidence_avg"] is None
+    assert result["wellbeing_avg"] is None
     assert result["topics"] == []
     assert result["outcomes"] == []
 
     add_report(db, conversations[4], coordinator, [topic], outcome, confidence=1)
     db.commit()
     result = client.get(URL, params=DATES).json()
-    assert result["confidence_avg"] == pytest.approx(3.4)
+    assert result["wellbeing_avg"] == pytest.approx(3.4)
     assert result["topics"] == [{"label": "Topic", "count": 5}]
     assert result["outcomes"] == [{"label": "Outcome", "count": 5}]
 
@@ -253,7 +272,7 @@ def test_empty_range(db: Session, client: TestClient, coordinator: Account) -> N
     assert result["conversations_total"] == result["after_hours_attempts"] == 0
     assert result["first_response_seconds"] == {"median": None, "p90": None}
     assert result["duration_seconds"] == result["message_count"] == {"median": None}
-    assert result["confidence_avg"] is None
+    assert result["wellbeing_avg"] is None
     assert result["by_channel"] == {}
     assert result["topics"] == result["outcomes"] == []
     assert len(result["series"]) == 3
@@ -351,7 +370,11 @@ def test_csv_exports_only_suppressed_aggregates_and_survives_purge(
         ("summary", "after_hours_attempts"): "0",
         ("topics", topic.label): "5",
         ("outcomes", "'=1+1"): "5",
-        ("summary", "confidence_avg"): "3.0",
+        ("summary", "went_well_avg"): "3.0",
+        ("summary", "wellbeing_avg"): "3.0",
+        ("summary", "debrief_requests"): "0",
+        ("summary", "survey_responses"): "0",
+        ("summary", "helpfulness_avg"): "",
         ("series", "2026-11-01"): "6",
         ("series", "2026-11-02"): "0",
         ("series", "2026-11-03"): "0",
@@ -370,7 +393,8 @@ def test_csv_null_metrics_are_empty_cells(client: TestClient, coordinator: Accou
         (row["section"], row["label"]): row["value"]
         for row in csv.DictReader(StringIO(response.text))
     }
-    assert values["summary", "confidence_avg"] == ""
+    assert values["summary", "wellbeing_avg"] == ""
+    assert values["summary", "debrief_requests"] == ""
     assert values["first_response_seconds", "median"] == ""
     assert values["duration_seconds", "median"] == ""
 
@@ -384,3 +408,42 @@ def test_responders_get_403(db: Session, client: TestClient, suffix: str) -> Non
 @pytest.mark.parametrize("suffix", ["", ".csv"])
 def test_anonymous_requests_get_401(client: TestClient, suffix: str) -> None:
     assert client.get(URL + suffix, params=DATES).status_code == 401
+
+
+def test_resources_closures_debriefs_and_exit_surveys(
+    db: Session, client: TestClient, coordinator: Account
+) -> None:
+    topic = add_option(db, "Stress or anxiety", ReportOptionKind.TOPIC)
+    outcome = add_option(db, "Ended naturally", ReportOptionKind.OUTCOME)
+    resource = add_option(db, "988", ReportOptionKind.RESOURCE)
+    rare_resource = add_option(db, "911", ReportOptionKind.RESOURCE)
+    for index in range(6):
+        conversation = add_conversation(db, duration=100)
+        conversation.closed_by = ClosedBy.INACTIVITY if index < 5 else ClosedBy.TEXTER
+        add_report(db, conversation, coordinator, [topic], outcome, debrief=index < 2)
+        report = db.scalars(
+            select(ConversationReport).where(ConversationReport.conversation_id == conversation.id)
+        ).one()
+        db.add(ConversationReportResource(report_id=report.id, option_id=resource.id))
+        if index == 0:
+            db.add(ConversationReportResource(report_id=report.id, option_id=rare_resource.id))
+        db.add(
+            ExitSurvey(
+                conversation_id=conversation.id,
+                helpfulness=4 if index < 5 else None,
+                feeling=SurveyFeeling.BETTER if index < 5 else SurveyFeeling.WORSE,
+                use_again=SurveyUseAgain.YES,
+                submitted_at=OPENED,
+            )
+        )
+    db.commit()
+
+    result = client.get(URL, params=DATES).json()
+
+    assert result["closed_by"] == [{"label": "inactivity", "count": 5}]
+    assert result["resources"] == [{"label": "988", "count": 6}]
+    assert result["debrief_requests"] == 2
+    assert result["survey_responses"] == 6
+    assert result["helpfulness_avg"] == 4
+    assert result["survey_feeling"] == [{"label": "better", "count": 5}]
+    assert result["survey_use_again"] == [{"label": "yes", "count": 6}]

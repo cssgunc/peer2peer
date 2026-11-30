@@ -2,12 +2,20 @@
 
 import { Skeleton } from "@/components/ui/skeleton";
 
-import ChatWindow from "./ChatWindow";
+import ChatWindow, { type ChatContent } from "./ChatWindow";
+import type { EmergencyResource } from "./EmergencyResources";
 import { useChat } from "./useChat";
 
 /** The live chat on the Text Us page, backed by the chat API (TDD 4.3.1). */
-export default function TextUsChat({ notice }: { notice: string }) {
-  const { state, ready, start, send, retry, end, startOver } = useChat();
+export default function TextUsChat({
+  content,
+  resources,
+}: {
+  content: ChatContent;
+  resources: EmergencyResource[];
+}) {
+  const { state, ready, start, send, retry, end, finishSurvey, startOver } =
+    useChat();
 
   if (!ready) {
     return (
@@ -19,11 +27,13 @@ export default function TextUsChat({ notice }: { notice: string }) {
     <div className="overflow-hidden rounded-lg border border-border">
       <ChatWindow
         state={state}
-        notice={notice}
-        onStart={() => void start()}
+        content={content}
+        resources={resources}
+        onStart={start}
         onSend={send}
         onRetry={retry}
         onEnd={() => void end()}
+        onSurvey={finishSurvey}
         onStartOver={startOver}
       />
     </div>

@@ -2,7 +2,7 @@
 // A table (GET /api/admin/audit-log) with time (shown in America/New_York), actor, action, and target (type and id)
 // Filters:
 
-//     action: a select of the AuditAction values, with readable labels (e.g. escalation.view → "Viewed escalation record")
+//     action: a select of the AuditAction values, with readable labels (e.g. conversation.view_transcript → "Viewed transcript")
 //     actor: a select of accounts from GET /api/admin/accounts
 
 // Pagination from page, page_size, and total (50 per page), with the page and filters kept in the URL query string so a filtered view can be linked
@@ -39,8 +39,9 @@ export const auditActions = [
   "report_option.create",
   "report_option.update",
   "feedback.delete",
-  "escalation.create",
-  "escalation.view",
+  "conversation.view_live",
+  "conversation.view_transcript",
+  "conversation.take_over",
   "faq.create",
   "faq.update",
   "faq.delete",
@@ -85,8 +86,9 @@ export const actionLabels: Record<AuditAction, string> = {
   "report_option.create": "Created report option",
   "report_option.update": "Updated report option",
   "feedback.delete": "Deleted feedback",
-  "escalation.create": "Created escalation record",
-  "escalation.view": "Viewed escalation record",
+  "conversation.view_live": "Viewed live conversation",
+  "conversation.view_transcript": "Viewed transcript",
+  "conversation.take_over": "Took over conversation",
   "faq.create": "Created FAQ",
   "faq.update": "Updated FAQ",
   "faq.delete": "Deleted FAQ",

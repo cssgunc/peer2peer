@@ -28,13 +28,16 @@ def list_report_options(db: Annotated[Session, Depends(get_db)]) -> ReportOption
         if option.kind == ReportOptionKind.TOPIC
     ]
 
+    resources = [
+        ReportOptionDTO(id=option.id, label=option.label)
+        for option in options
+        if option.kind == ReportOptionKind.RESOURCE
+    ]
+
     outcomes = [
         ReportOptionDTO(id=option.id, label=option.label)
         for option in options
         if option.kind == ReportOptionKind.OUTCOME
     ]
 
-    return ReportOptionsDTO(
-        topics=topics,
-        outcomes=outcomes,
-    )
+    return ReportOptionsDTO(topics=topics, resources=resources, outcomes=outcomes)

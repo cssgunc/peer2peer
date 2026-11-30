@@ -198,10 +198,8 @@ function SettingRow({
     }
   }
 
-  const isPlaceholderSetting =
-    setting.key === "message_retention_days" ||
-    setting.key === "feedback_retention_days" ||
-    setting.key === "after_hours_behavior";
+  // Only feedback retention still waits on the privacy policy (TDD 6, #2).
+  const isPlaceholderSetting = setting.key === "feedback_retention_days";
 
   return (
     <section className="space-y-3 rounded-lg border p-4">
@@ -255,11 +253,13 @@ function SettingControl({
       <div className="flex items-center gap-2">
         <Switch
           id={id}
-          aria-label="Require a post-conversation report"
+          aria-label="Require every post-conversation form before ending a shift"
           checked={value === true}
           onCheckedChange={onChange}
         />
-        <Label htmlFor={id}>Require a post-conversation report</Label>
+        <Label htmlFor={id}>
+          Require every post-conversation form before ending a shift
+        </Label>
       </div>
     );
   }

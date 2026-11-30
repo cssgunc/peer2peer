@@ -37,9 +37,19 @@ class LineAnalyticsDTO(BaseModel):
     duration_seconds: MedianDTO
     message_count: MedianDTO
     after_hours_attempts: int
+    closed_by: list[AnalyticsBucketDTO]
     topics: list[AnalyticsBucketDTO]
+    resources: list[AnalyticsBucketDTO]
     outcomes: list[AnalyticsBucketDTO]
-    confidence_avg: float | None
+    # Report averages and counts are hidden until enough reports exist (suppression).
+    went_well_avg: float | None
+    wellbeing_avg: float | None
+    debrief_requests: int | None
+    # Exit survey: every survey answer is optional, so each breakdown has its own count.
+    survey_responses: int
+    helpfulness_avg: float | None
+    survey_feeling: list[AnalyticsBucketDTO]
+    survey_use_again: list[AnalyticsBucketDTO]
     series: list[AnalyticsDayDTO]
     suppression_threshold: int
 

@@ -61,11 +61,18 @@ export default function FakeChat() {
   return (
     <ChatWindow
       state={state}
-      notice={NOTICE}
-      onStart={() => {
+      content={{
+        notice: NOTICE,
+        waiting: "You'll be connected with a peer responder shortly.",
+        closing: "Thanks for reaching out. You're always welcome back.",
+      }}
+      resources={[]}
+      onStart={async () => {
         dispatch({ type: "started" });
+        // Waiting screen first, then a responder joins.
+        setTimeout(() => dispatch({ type: "connected", assigned: false }), 400);
         setTimeout(() => {
-          dispatch({ type: "connected" });
+          dispatch({ type: "assigned" });
           dispatch({
             type: "messageReceived",
             message: {
@@ -75,7 +82,8 @@ export default function FakeChat() {
               created_at: now(),
             },
           });
-        }, 800);
+        }, 2_000);
+        return true;
       }}
       onSend={(body) => {
         const tempId = newId("temp");
@@ -90,6 +98,10 @@ export default function FakeChat() {
         deliver(tempId, failed.body, true);
       }}
       onEnd={() => dispatch({ type: "conversationClosed", by: "texter" })}
+      onSurvey={async () => {
+        dispatch({ type: "surveyFinished" });
+        return true;
+      }}
       onStartOver={() => dispatch({ type: "reset" })}
     />
   );

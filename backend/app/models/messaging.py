@@ -4,6 +4,7 @@ from enum import StrEnum
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     DateTime,
     Enum,
     ForeignKey,
@@ -37,6 +38,7 @@ class ClosedBy(StrEnum):
     TEXTER = "texter"
     RESPONDER = "responder"
     INACTIVITY = "inactivity"
+    CLOSING_TIME = "closing_time"
     SYSTEM = "system"
 
 
@@ -82,6 +84,10 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "closed_at",
             postgresql_where=text("messages_purged_at IS NULL"),
         ),
+        CheckConstraint(
+            "(nickname_ciphertext IS NULL) = (nickname_key_version IS NULL)",
+            name="ck_conversations_nickname_has_key_version",
+        ),
     )
 
     texter_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -102,7 +108,26 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     message_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     last_message_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     responder_last_read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Only the student's messages count toward the inactivity check-in and close (TDD 4.6.5).
+    last_texter_message_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    checkin_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Pre-chat answers (TDD 4.3.1). The nickname is student-written, so it is encrypted like a
+    # message and deleted with the messages; read it only through `services.intake`.
+    nickname_ciphertext: Mapped[bytes | None] = mapped_column(BYTEA)
+    nickname_key_version: Mapped[int | None] = mapped_column(SmallInteger)
+    has_used_before: Mapped[bool | None] = mapped_column(Boolean)
     messages_purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ConversationIntakeTopic(Base):
+    """Topics the student picked on the pre-chat form."""
+
+    __tablename__ = "conversation_intake_topics"
+
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), primary_key=True
+    )
+    option_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("report_options.id"), primary_key=True)
 
 
 class Message(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):

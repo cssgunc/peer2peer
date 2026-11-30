@@ -56,6 +56,16 @@ def get_website_analytics(db: Database, dates: DateRange) -> WebsiteAnalyticsDTO
     return website_analytics(db, dates.start, dates.end)
 
 
+BUCKET_SECTIONS = {
+    "closed_by",
+    "topics",
+    "resources",
+    "outcomes",
+    "survey_feeling",
+    "survey_use_again",
+}
+
+
 @router.get("/line.csv", response_class=Response, responses={200: {"content": {"text/csv": {}}}})
 def export_line_analytics(db: Database, dates: DateRange) -> Response:
     # Serialize the same suppressed DTO as JSON; no export path can expose hidden buckets.
@@ -67,7 +77,7 @@ def export_line_analytics(db: Database, dates: DateRange) -> Response:
         if isinstance(value, dict):
             for label, count in value.items():
                 writer.writerow([section, label, count])
-        elif section in {"topics", "outcomes"}:
+        elif section in BUCKET_SECTIONS:
             for bucket in value:
                 label = bucket["label"]
                 # Option labels are editable. Keep spreadsheet apps from evaluating formulas.

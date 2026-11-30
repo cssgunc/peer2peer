@@ -27,6 +27,7 @@ from app.models.shift import Shift, ShiftEndReason
 from app.security.passwords import hash_password
 from app.services.pipeline import handle_inbound
 from app.services.shifts import get_open_shift, start_shift
+from app.services.site_settings import set_setting
 
 PASSWORD = "A distinct! password 2026"
 EMAIL = "staff@unc.edu"
@@ -160,6 +161,8 @@ def test_end_requeues_active_but_keeps_closed_conversations(
     closed = make_conversation(db, opened_at=now, account=account, status=ConversationStatus.CLOSED)
     shift = get_open_shift(db, account.id)
     assert shift is not None
+    # The closed conversation's form is unfiled; this test is about requeueing.
+    set_setting(db, "report_required", False, None)
 
     response = staff_client.post("/api/portal/shift/end")
 

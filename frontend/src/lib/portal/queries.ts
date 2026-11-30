@@ -55,6 +55,8 @@ export function useInbox({ enabled = true }: { enabled?: boolean } = {}) {
 // Mirrors ReportOptionsDTO in backend/app/schemas/report.py.
 export type ReportOptions = {
   topics: { id: string; label: string }[];
+  resources: { id: string; label: string }[];
+  /** Optional on the form; it's hidden when this is empty. */
   outcomes: { id: string; label: string }[];
 };
 
@@ -83,6 +85,10 @@ export type PortalMessage = {
 export type PortalConversation = {
   conversation_id: string;
   label: string;
+  /** The student's optional pre-chat answers. */
+  nickname?: string | null;
+  intake_topics?: string[];
+  has_used_before?: boolean | null;
   channel: "web" | "sms";
   status: "queued" | "active" | "closed";
   opened_at: string;
@@ -111,40 +117,62 @@ export function useGuide() {
   });
 }
 
-// Set once a responder records an escalation; the API doesn't report it back yet.
-export const escalatedQueryKey = (conversationId: string) =>
-  ["escalated", conversationId] as const;
+// Mirrors LiveConversationDTO in backend/app/schemas/admin_conversations.py.
+export type LiveConversation = components["schemas"]["LiveConversationDTO"];
 
-// Mirrors EscalationDTO in backend/app/schemas/escalations.py.
-// TODO(escalation-protocol): the final shape waits on the CAPS protocol.
-export type Escalation = {
-  id: string;
-  conversation_label: string;
-  status: "open" | "handed_off" | "closed";
-  created_by_display_name: string;
-  created_at: string;
-};
+export const liveConversationsQueryKey = ["admin-live-conversations"] as const;
 
-// Mirrors EscalationDetailDTO in backend/app/schemas/escalations.py.
-export type EscalationDetail = Escalation & {
-  payload: Record<string, unknown> | null;
-};
-
-export const escalationsQueryKey = ["escalations"] as const;
-
-export function useEscalations() {
+/** Every open conversation, for the shift lead. Polls so the list stays current. */
+export function useLiveConversations() {
   return useQuery({
-    queryKey: escalationsQueryKey,
-    queryFn: () => apiFetch<Escalation[]>("/api/admin/escalations"),
+    queryKey: liveConversationsQueryKey,
+    queryFn: () =>
+      apiFetch<LiveConversation[]>("/api/admin/live-conversations"),
+    refetchInterval: 15_000,
   });
 }
 
-// Every fetch writes an audit entry, so only fetch when enabled and keep nothing afterwards.
-export function useEscalation(id: string, enabled: boolean) {
+// Every fetch writes an audit entry, so only fetch when asked and keep nothing afterwards.
+export function useLiveConversation(id: string | null) {
   return useQuery({
-    queryKey: ["escalation", id],
-    queryFn: () => apiFetch<EscalationDetail>(`/api/admin/escalations/${id}`),
-    enabled,
+    queryKey: ["admin-live-conversation", id],
+    queryFn: () =>
+      apiFetch<PortalConversation>(`/api/admin/live-conversations/${id}`),
+    enabled: id !== null,
+    gcTime: 0,
+    staleTime: Infinity,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
+// Mirrors the conversation record DTOs in backend/app/schemas/admin_conversations.py.
+export type ConversationRecordPage =
+  components["schemas"]["ConversationRecordPageDTO"];
+export type ConversationRecordSummary =
+  components["schemas"]["ConversationRecordSummaryDTO"];
+export type ConversationRecord = components["schemas"]["ConversationRecordDTO"];
+
+export function useConversationRecords(page: number, debriefOnly: boolean) {
+  const query = new URLSearchParams({ page: String(page) });
+  if (debriefOnly) query.set("debrief", "true");
+  return useQuery({
+    queryKey: ["admin-conversation-records", page, debriefOnly] as const,
+    queryFn: () =>
+      apiFetch<ConversationRecordPage>(
+        `/api/admin/conversation-records?${query}`,
+      ),
+  });
+}
+
+// Reading a transcript writes an audit entry, so fetch only when opened and keep nothing.
+export function useConversationRecord(id: string | null) {
+  return useQuery({
+    queryKey: ["admin-conversation-record", id],
+    queryFn: () =>
+      apiFetch<ConversationRecord>(`/api/admin/conversation-records/${id}`),
+    enabled: id !== null,
     gcTime: 0,
     staleTime: Infinity,
     retry: false,
@@ -226,9 +254,17 @@ export type LineAnalytics = {
   duration_seconds: { median: number | null };
   message_count: { median: number | null };
   after_hours_attempts: number;
+  closed_by: AnalyticsBucket[];
   topics: AnalyticsBucket[];
+  resources: AnalyticsBucket[];
   outcomes: AnalyticsBucket[];
-  confidence_avg: number | null;
+  went_well_avg: number | null;
+  wellbeing_avg: number | null;
+  debrief_requests: number | null;
+  survey_responses: number;
+  helpfulness_avg: number | null;
+  survey_feeling: AnalyticsBucket[];
+  survey_use_again: AnalyticsBucket[];
   series: { date: string; conversations: number }[];
   suppression_threshold: number;
 };

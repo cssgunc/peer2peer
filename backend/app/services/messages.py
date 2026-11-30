@@ -31,6 +31,10 @@ def add_message(
     )
     conversation.message_count += 1
     conversation.last_message_at = now
+    if sender == MessageSender.TEXTER:
+        # Only the student's messages reset the inactivity check-in and close (TDD 4.6.5).
+        conversation.last_texter_message_at = now
+        conversation.checkin_sent_at = None
     db.add(message)
     db.flush()
     return message

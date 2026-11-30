@@ -15,7 +15,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import {
   fetchInbox,
   inboxQueryKey,
@@ -64,8 +64,16 @@ export function ShiftToggle() {
     try {
       await apiFetch("/api/portal/shift/end", { method: "POST" });
       await refresh();
-    } catch {
-      toast.error("Couldn't end your shift. Try again.");
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "reports_pending") {
+        // Every post-conversation form must be filed first (TDD 4.3.2).
+        toast.error(error.message, {
+          description: "They're waiting in your inbox.",
+        });
+        void queryClient.invalidateQueries({ queryKey: inboxQueryKey });
+      } else {
+        toast.error("Couldn't end your shift. Try again.");
+      }
     } finally {
       setPending(false);
     }

@@ -49,7 +49,33 @@ CONTENT_BLOCKS = MappingProxyType(
         ),
         "chat.notice": ContentBlockDefinition(
             title="Before You Chat",
-            description="Show students this notice before they send their first chat message.",
+            description="Explain what the service is and isn't, above the pre-chat form.",
+        ),
+        "chat.waiting": ContentBlockDefinition(
+            title="Connecting You",
+            description="Shown while the student waits for a peer responder to join.",
+            body_md="You'll be connected with a peer responder shortly.",
+        ),
+        "chat.closing": ContentBlockDefinition(
+            title="Thanks for Reaching Out",
+            description="Shown after a conversation ends, with the crisis resources.",
+            body_md=(
+                "This conversation has ended. You're always welcome to start a new one while "
+                "the line is open."
+            ),
+        ),
+        "chat.inactivity-checkin": ContentBlockDefinition(
+            title="Inactivity Check-in",
+            description=(
+                "Sent to the student after a long gap without a message from them, before the "
+                "conversation closes."
+            ),
+            public=False,
+            body_md=(
+                "Just checking in \u2014 I'm still here whenever you're ready. If we don't hear "
+                "from you in the next 30 minutes, this conversation will close, but you're "
+                "always welcome to start a new one."
+            ),
         ),
         "chat.after-hours": ContentBlockDefinition(
             title="After Hours",
@@ -58,7 +84,7 @@ CONTENT_BLOCKS = MappingProxyType(
         ),
         "portal.guide": ContentBlockDefinition(
             title="Responder Guide",
-            description="Provide the escalation protocol and resource guide for responders.",
+            description="Resource guide and how to reach the on-call shift lead.",
             public=False,
         ),
     }

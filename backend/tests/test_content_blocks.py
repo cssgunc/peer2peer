@@ -39,7 +39,6 @@ def test_public_defaults(client: TestClient, db: Session, slug: str) -> None:
         "body_md": CONTENT_BLOCKS[slug].body_md,
         "updated_at": None,
     }
-    assert "Placeholder:" in response.json()["body_md"]
     assert db.get(ContentBlock, slug) is None
 
 

@@ -126,6 +126,7 @@ beforeEach(() => {
       if (path === "/api/portal/report-options")
         return Response.json({
           topics: [{ id: "topic", label: "Academic stress" }],
+          resources: [],
           outcomes: [{ id: "outcome", label: "Support provided" }],
         });
       if (
@@ -327,7 +328,7 @@ describe("Inbox report integration", () => {
       screen.getByRole("checkbox", { name: "Academic stress" }),
     ).toBeChecked();
     expect(
-      screen.getByRole("form", { name: "Post-conversation report" }),
+      screen.getByRole("form", { name: "Post-conversation form" }),
     ).toBeVisible();
   });
 
@@ -339,7 +340,7 @@ describe("Inbox report integration", () => {
     );
 
     expect(
-      await screen.findByRole("form", { name: "Post-conversation report" }),
+      await screen.findByRole("form", { name: "Post-conversation form" }),
     ).toBeVisible();
     expect(screen.getByText("This conversation has ended.")).toBeVisible();
     expect(vi.mocked(fetch).mock.calls.map(([path]) => path)).toEqual([
@@ -368,10 +369,9 @@ describe("Inbox report integration", () => {
         await screen.findByRole("checkbox", { name: "Academic stress" }),
       );
       await user.click(screen.getByRole("radio", { name: "Support provided" }));
-      await user.click(
-        screen.getByRole("radio", { name: "5 — Very confident" }),
-      );
-      await user.click(screen.getByRole("button", { name: "Submit report" }));
+      await user.click(screen.getByRole("radio", { name: "5 — Very well" }));
+      await user.click(screen.getByRole("radio", { name: "5 — Doing well" }));
+      await user.click(screen.getByRole("button", { name: "Submit form" }));
 
       await waitFor(() =>
         expect(
@@ -412,7 +412,7 @@ describe("Inbox report integration", () => {
     );
 
     expect(
-      await screen.findByRole("form", { name: "Post-conversation report" }),
+      await screen.findByRole("form", { name: "Post-conversation form" }),
     ).toBeVisible();
   });
 
@@ -428,8 +428,9 @@ describe("Inbox report integration", () => {
       await screen.findByRole("checkbox", { name: "Academic stress" }),
     );
     await user.click(screen.getByRole("radio", { name: "Support provided" }));
-    await user.click(screen.getByRole("radio", { name: "5 — Very confident" }));
-    await user.click(screen.getByRole("button", { name: "Submit report" }));
+    await user.click(screen.getByRole("radio", { name: "5 — Very well" }));
+    await user.click(screen.getByRole("radio", { name: "5 — Doing well" }));
+    await user.click(screen.getByRole("button", { name: "Submit form" }));
 
     await screen.findByRole("alert");
     expect(

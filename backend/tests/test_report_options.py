@@ -44,7 +44,10 @@ def test_retired_options_hidden_from_portal_but_listed_for_admin(
         is_active=True,
     )
 
-    db.add_all([active_topic, retired_topic, active_outcome])
+    active_resource = ReportOption(
+        kind=ReportOptionKind.RESOURCE, label="988", display_order=3, is_active=True
+    )
+    db.add_all([active_topic, retired_topic, active_outcome, active_resource])
     db.flush()
 
     portal_response = client.get(PORTAL)
@@ -52,6 +55,7 @@ def test_retired_options_hidden_from_portal_but_listed_for_admin(
     portal = portal_response.json()
     assert portal["topics"] == [{"id": str(active_topic.id), "label": "Academic stress"}]
     assert portal["outcomes"] == [{"id": str(active_outcome.id), "label": "Felt heard"}]
+    assert portal["resources"] == [{"id": str(active_resource.id), "label": "988"}]
 
     admin_response = client.get(ADMIN)
     assert admin_response.status_code == 200
@@ -60,6 +64,7 @@ def test_retired_options_hidden_from_portal_but_listed_for_admin(
         str(active_outcome.id),
         str(retired_topic.id),
         str(active_topic.id),
+        str(active_resource.id),
     ]
     assert (
         next(option for option in admin if option["id"] == str(retired_topic.id))["is_active"]
@@ -130,7 +135,8 @@ def test_one_report_per_conversation(db: Session):
         conversation_id=conversation.id,
         account_id=account.id,
         outcome_id=outcome.id,
-        confidence=4,
+        went_well=4,
+        wellbeing=4,
         submitted_at=datetime.now(UTC),
     )
     db.add(first)
@@ -140,7 +146,8 @@ def test_one_report_per_conversation(db: Session):
         conversation_id=conversation.id,
         account_id=account.id,
         outcome_id=outcome.id,
-        confidence=3,
+        went_well=3,
+        wellbeing=3,
         submitted_at=datetime.now(UTC),
     )
 
@@ -149,7 +156,8 @@ def test_one_report_per_conversation(db: Session):
         db.flush()
 
 
-def test_database_reject_out_of_bounds_confidence(db: Session):
+@pytest.mark.parametrize("field", ["went_well", "wellbeing"])
+def test_database_rejects_out_of_bounds_scales(db: Session, field: str):
     account = make_account(db)
     conversation = make_conversation(db)
 
@@ -166,7 +174,8 @@ def test_database_reject_out_of_bounds_confidence(db: Session):
         conversation_id=conversation.id,
         account_id=account.id,
         outcome_id=outcome.id,
-        confidence=2,
+        went_well=2,
+        wellbeing=2,
         submitted_at=datetime.now(UTC),
     )
     db.add(valid)
@@ -177,9 +186,11 @@ def test_database_reject_out_of_bounds_confidence(db: Session):
         conversation_id=conversation2.id,
         account_id=account.id,
         outcome_id=outcome.id,
-        confidence=6,
+        went_well=3,
+        wellbeing=3,
         submitted_at=datetime.now(UTC),
     )
+    setattr(invalid_confidence, field, 6)
 
     with pytest.raises(IntegrityError), db.begin_nested():
         db.add(invalid_confidence)

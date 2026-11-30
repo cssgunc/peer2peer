@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.models.report import ReportOptionKind
 
@@ -13,6 +13,8 @@ class ReportOptionDTO(BaseModel):
 
 class ReportOptionsDTO(BaseModel):
     topics: list[ReportOptionDTO]
+    resources: list[ReportOptionDTO]
+    # Optional field: the form hides it when this is empty.
     outcomes: list[ReportOptionDTO]
 
 
@@ -39,5 +41,9 @@ class SubmitReportDTO(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     topic_ids: Annotated[list[uuid.UUID], Field(min_length=1)]
-    outcome_id: uuid.UUID
-    confidence: Annotated[int, Field(ge=1, le=5)]
+    resource_ids: list[uuid.UUID] = []
+    outcome_id: uuid.UUID | None = None
+    went_well: Annotated[int, Field(ge=1, le=5)]
+    wellbeing: Annotated[int, Field(ge=1, le=5)]
+    debrief_requested: bool = False
+    notes: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None

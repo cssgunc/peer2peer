@@ -19,6 +19,8 @@ from app.models import (
 class InboxRow(NamedTuple):
     id: uuid.UUID
     label_number: int | None
+    nickname_ciphertext: bytes | None
+    nickname_key_version: int | None
     channel: Channel
     status: ConversationStatus
     opened_at: datetime
@@ -52,6 +54,8 @@ def list_inbox(db: Session, account_id: uuid.UUID) -> list[InboxRow]:
         select(
             Conversation.id,
             Conversation.label_number,
+            Conversation.nickname_ciphertext,
+            Conversation.nickname_key_version,
             Conversation.channel,
             Conversation.status,
             Conversation.opened_at,

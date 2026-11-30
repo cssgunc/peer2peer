@@ -21,7 +21,7 @@ export function GuideContent({ inPanel = false }: { inPanel?: boolean }) {
             {title}
           </SheetTitle>
           <SheetDescription>
-            Escalation protocol and responder resources.
+            Resources to share and how to reach your shift lead.
           </SheetDescription>
         </SheetHeader>
       ) : (

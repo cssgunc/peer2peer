@@ -12,7 +12,7 @@ from app.seed import register
 
 @register
 def seed_site_settings(db: Session) -> None:
-    set_setting(db, "tagline", "Someone to talk to, by students for students.", None)
+    set_setting(db, "tagline", "A Heel who gets it, whenever you need one.", None)
     set_setting(db, "responder_form_url", "https://example.com/responder-form", None)
 
 
@@ -47,19 +47,25 @@ SETTINGS: dict[str, SettingDef] = {
         "After the after-hours reply: close the conversation, or keep it queued for the next shift",
         public=False,
     ),
-    "conversation_inactive_minutes": _def(
+    "conversation_checkin_minutes": _def(
         Annotated[int, Field(strict=True, gt=0)],
-        30,
-        "Close queued or active conversations after this many minutes without a message.",
+        60,
+        "Send the check-in message after this many minutes without a message from the student.",
         public=False,
     ),
-    # TODO(privacy-policy): both retention periods are placeholders until the policy sets them.
+    "conversation_inactive_minutes": _def(
+        Annotated[int, Field(strict=True, gt=0)],
+        90,
+        "Close a conversation after this many minutes without a message from the student.",
+        public=False,
+    ),
     "message_retention_days": _def(
         Annotated[int, Field(strict=True, gt=0)],
         30,
-        "Delete message content this many days after a conversation closes.",
+        "Delete transcripts (and nicknames) this many days after a conversation closes.",
         public=False,
     ),
+    # TODO(privacy-policy): feedback retention is a placeholder until the policy sets it.
     "feedback_retention_days": _def(
         Annotated[int, Field(strict=True, gt=0)],
         365,
@@ -69,7 +75,7 @@ SETTINGS: dict[str, SettingDef] = {
     "report_required": _def(
         bool,
         True,
-        "Require a post-conversation report before the responder gets another conversation.",
+        "Require every post-conversation form before a responder can end their shift.",
         public=False,
     ),
 }

@@ -33,7 +33,34 @@ describe("chatReducer", () => {
       phase: "notice",
       messages: [],
       error: null,
+      assigned: false,
+      closedBy: null,
+      surveyDone: false,
     });
+  });
+
+  it("tracks the waiting screen, the closing reason, and the survey", () => {
+    const connecting = chatReducer(initialChatState, { type: "started" });
+    const waiting = chatReducer(connecting, {
+      type: "connected",
+      assigned: false,
+    });
+    expect(waiting).toMatchObject({ phase: "active", assigned: false });
+    const joined = chatReducer(waiting, { type: "assigned" });
+    expect(joined.assigned).toBe(true);
+
+    const closed = chatReducer(joined, {
+      type: "conversationClosed",
+      by: "closing_time",
+    });
+    expect(closed).toMatchObject({
+      phase: "ended",
+      closedBy: "closing_time",
+      surveyDone: false,
+    });
+    expect(chatReducer(closed, { type: "surveyFinished" }).surveyDone).toBe(
+      true,
+    );
   });
 
   it("moves from notice to connecting to active", () => {

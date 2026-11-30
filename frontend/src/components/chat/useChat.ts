@@ -26,7 +26,24 @@ type ChatSession = { token: string };
 type ChatConversation = {
   id: string;
   status: "queued" | "active" | "closed";
+  closed_by?: ClosedBy | null;
+  survey_submitted?: boolean;
   messages: ChatMessageDTO[];
+};
+
+/** The pre-chat form's answers (StartConversationDTO, TDD 4.3.1). */
+export type Intake = {
+  topic_ids: string[];
+  nickname: string | null;
+  has_used_before: boolean | null;
+};
+
+/** The exit survey (ExitSurveyInputDTO). Every answer is optional. */
+export type SurveyAnswers = {
+  helpfulness: number | null;
+  feeling: "better" | "same" | "worse" | null;
+  use_again: "yes" | "no" | "not_sure" | null;
+  comment: string | null;
 };
 
 type ServerFrame =
@@ -38,7 +55,10 @@ type ServerFrame =
       type: "conversation.closed";
       data: { conversation_id?: string; closed_by: ClosedBy };
     }
-  | { type: "status.changed"; data: { conversation_id: string } }
+  | {
+      type: "status.changed";
+      data: { conversation_id: string; status?: string };
+    }
   | { type: "error"; code: string; detail: string };
 
 type ClientFrame =
@@ -69,14 +89,28 @@ function clearToken() {
   } catch {}
 }
 
-function chatFetch<T>(path: string, token: string, init?: RequestInit) {
+function chatFetch<T>(
+  path: string,
+  token: string,
+  init?: RequestInit & { json?: unknown },
+) {
+  const { json, ...rest } = init ?? {};
   return apiFetch<T>(path, {
-    ...init,
+    ...rest,
     // The token goes in a header, never the URL.
     credentials: "omit",
     cache: "no-store",
-    headers: { Authorization: `Bearer ${token}` },
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(json === undefined ? {} : { "Content-Type": "application/json" }),
+    },
+    ...(json === undefined ? {} : { body: JSON.stringify(json) }),
   });
+}
+
+/** The closing screen has no survey when nobody ever joined (the after-hours reply). */
+function surveyApplies(by: ClosedBy) {
+  return by !== "system";
 }
 
 function fetchConversation(token: string, after?: string | null) {
@@ -100,6 +134,7 @@ export function useChat() {
   const startingRef = useRef(false);
   const resumeStartedRef = useRef(false);
   const tempCounterRef = useRef(0);
+  const surveyTokenRef = useRef<string | null>(null);
 
   function setToken(next: string | null) {
     tokenRef.current = next;
@@ -139,19 +174,29 @@ export function useChat() {
     dispatch({ type: "messageReceived", message });
   }
 
-  /** Ends the chat locally: forgets the token and closes the socket. */
-  function finish(by: ClosedBy) {
+  /**
+   * Ends the chat locally and closes the socket. The token is kept (in this tab only) until
+   * the exit survey is submitted or skipped, since the survey is filed with it.
+   */
+  function finish(by: ClosedBy, surveySubmitted = false) {
     if (endedRef.current) return;
     endedRef.current = true;
-    clearToken();
     outboxRef.current = [];
+    surveyTokenRef.current = tokenRef.current ?? readToken();
+    const surveyDone = surveySubmitted || !surveyApplies(by);
+    if (surveyDone) {
+      clearToken();
+      surveyTokenRef.current = null;
+    }
     setToken(null);
-    dispatch({ type: "conversationClosed", by });
+    dispatch({ type: "conversationClosed", by, surveyDone });
   }
 
   function loadConversation(conversation: ChatConversation) {
     conversation.messages.forEach(receive);
-    if (conversation.status === "closed") finish("system");
+    if (conversation.status === "closed") {
+      finish(conversation.closed_by ?? "system", conversation.survey_submitted);
+    }
   }
 
   /** Fetches anything missed while disconnected (TDD 4.6.4). */
@@ -174,6 +219,10 @@ export function useChat() {
       case "conversation.closed":
         finish(frame.data.closed_by ?? "system");
         break;
+      case "status.changed":
+        // A responder joined: leave the waiting screen.
+        if (frame.data.status === "active") dispatch({ type: "assigned" });
+        break;
       case "error": {
         // Errors only answer this socket's own message frames, in order.
         const entry = outboxRef.current.find((m) => m.status === "pending");
@@ -186,7 +235,6 @@ export function useChat() {
   const handleOpen = useEffectEvent(
     (current: string, send: (frame: ClientFrame) => boolean) => {
       send({ type: "auth", token: current });
-      dispatch({ type: "connected" });
     },
   );
 
@@ -212,27 +260,27 @@ export function useChat() {
   }, [token]);
 
   // A token already in this tab means a refresh: resume instead of showing
-  // the notice again.
+  // the pre-chat form again. A conversation that closed while the student was
+  // away shows the closing screen and survey.
   const resume = useEffectEvent(async () => {
     const stored = readToken();
     if (!stored) {
       setReady(true);
       return;
     }
-    let conversation: ChatConversation | null = null;
+    let conversation: ChatConversation;
     try {
       conversation = await fetchConversation(stored);
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        clearToken();
-        setReady(true);
-        return;
-      }
-      // 404 means no message has been sent yet; the chat is still live.
+    } catch {
+      // 401: ended or revoked. 404: the pre-chat form never finished. Start fresh.
+      clearToken();
+      setReady(true);
+      return;
     }
     dispatch({ type: "started" });
-    dispatch({ type: "connected" });
-    if (conversation) loadConversation(conversation);
+    dispatch({ type: "connected", assigned: conversation.status === "active" });
+    tokenRef.current = stored;
+    loadConversation(conversation);
     if (!endedRef.current) setToken(stored);
     setReady(true);
   });
@@ -243,8 +291,9 @@ export function useChat() {
     void resume();
   }, []);
 
-  async function start() {
-    if (startingRef.current) return;
+  /** Submits the pre-chat form: a new token, then the conversation (TDD 4.6.2). */
+  async function start(intake: Intake): Promise<boolean> {
+    if (startingRef.current) return false;
     startingRef.current = true;
     resetSession();
     dispatch({ type: "started" });
@@ -255,11 +304,26 @@ export function useChat() {
         cache: "no-store",
       });
       // Ended while the session was being created: never use it.
-      if (endedRef.current) return;
+      if (endedRef.current) return false;
       storeToken(session.token);
-      setToken(session.token);
+      tokenRef.current = session.token;
+      const conversation = await chatFetch<ChatConversation>(
+        "/api/chat/conversation",
+        session.token,
+        { method: "POST", json: { is_unc_student: true, ...intake } },
+      );
+      dispatch({
+        type: "connected",
+        assigned: conversation.status === "active",
+      });
+      loadConversation(conversation);
+      if (!endedRef.current) setToken(session.token);
+      return true;
     } catch {
+      clearToken();
+      tokenRef.current = null;
       dispatch({ type: "reset" });
+      return false;
     } finally {
       startingRef.current = false;
     }
@@ -312,10 +376,35 @@ export function useChat() {
     finish("texter");
   }
 
+  /** Files the exit survey, or skips it with `null`. Either way the token is then forgotten. */
+  async function finishSurvey(answers: SurveyAnswers | null): Promise<boolean> {
+    const current = surveyTokenRef.current ?? readToken();
+    if (answers && current) {
+      try {
+        await chatFetch<void>("/api/chat/survey", current, {
+          method: "POST",
+          json: answers,
+        });
+      } catch (error) {
+        // Already filed, or the survey closed: nothing more to do.
+        const settled =
+          error instanceof ApiError &&
+          (error.code === "survey_exists" || error.code === "survey_closed");
+        if (!settled) return false;
+      }
+    }
+    clearToken();
+    surveyTokenRef.current = null;
+    dispatch({ type: "surveyFinished" });
+    return true;
+  }
+
   function startOver() {
+    clearToken();
+    surveyTokenRef.current = null;
     resetSession();
     dispatch({ type: "reset" });
   }
 
-  return { state, ready, start, send, retry, end, startOver };
+  return { state, ready, start, send, retry, end, finishSurvey, startOver };
 }

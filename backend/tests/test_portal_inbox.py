@@ -153,7 +153,8 @@ def add_report(db: Session, conversation: Conversation, account: Account) -> Non
             conversation_id=conversation.id,
             account_id=account.id,
             outcome_id=outcome.id,
-            confidence=4,
+            went_well=4,
+            wellbeing=4,
             submitted_at=datetime.now(UTC),
         )
     )

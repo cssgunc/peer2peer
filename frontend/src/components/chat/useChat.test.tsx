@@ -45,11 +45,16 @@ async function setup() {
   return view;
 }
 
-/** Starts a fresh chat and opens its socket. */
-async function started() {
+const INTAKE = { topic_ids: ["t1"], nickname: "Sam", has_used_before: false };
+
+/** Starts a fresh chat through the pre-chat form and opens its socket. */
+async function started(status: "active" | "queued" = "active") {
   fetchMock.mockResolvedValueOnce(json({ token: TOKEN }, 201));
+  fetchMock.mockResolvedValueOnce(
+    json({ id: "c1", status, messages: [] }, 201),
+  );
   const view = await setup();
-  await act(() => view.result.current.start());
+  await act(() => view.result.current.start(INTAKE));
   act(() => latest().open());
   return view;
 }
@@ -83,6 +88,15 @@ describe("useChat", () => {
     const [url, init] = calls("/api/chat/sessions")[0];
     expect(url).toBe("/api/chat/sessions");
     expect(init?.method).toBe("POST");
+    const [, openInit] = calls("/api/chat/conversation")[0];
+    expect(openInit?.method).toBe("POST");
+    expect(JSON.parse(String(openInit?.body))).toEqual({
+      is_unc_student: true,
+      ...INTAKE,
+    });
+    expect(new Headers(openInit?.headers).get("Authorization")).toBe(
+      `Bearer ${TOKEN}`,
+    );
     expect(window.sessionStorage.getItem(TOKEN_KEY)).toBe(TOKEN);
     expect(window.localStorage.length).toBe(0);
 
@@ -90,6 +104,61 @@ describe("useChat", () => {
     expect(latest().url).not.toContain(TOKEN);
     expect(latest().sent).toEqual([{ type: "auth", token: TOKEN }]);
     expect(result.current.state.phase).toBe("active");
+    expect(result.current.state.assigned).toBe(true);
+  });
+
+  it("waits until a responder joins", async () => {
+    const { result } = await started("queued");
+    expect(result.current.state.assigned).toBe(false);
+
+    act(() =>
+      latest().emit(
+        JSON.stringify({
+          type: "status.changed",
+          data: { conversation_id: "c1", status: "active" },
+        }),
+      ),
+    );
+    expect(result.current.state.assigned).toBe(true);
+  });
+
+  it("shows the after-hours reply and skips the survey when the line is closed", async () => {
+    fetchMock.mockResolvedValueOnce(json({ token: TOKEN }, 201));
+    fetchMock.mockResolvedValueOnce(
+      json(
+        {
+          id: "c1",
+          status: "closed",
+          closed_by: "system",
+          messages: [message("m1", "We're closed right now.", "system")],
+        },
+        201,
+      ),
+    );
+    const { result } = await setup();
+    await act(() => result.current.start(INTAKE));
+
+    expect(result.current.state.phase).toBe("ended");
+    expect(result.current.state.closedBy).toBe("system");
+    expect(result.current.state.surveyDone).toBe(true);
+    expect(result.current.state.messages).toHaveLength(1);
+    expect(window.sessionStorage.getItem(TOKEN_KEY)).toBeNull();
+    expect(FakeWebSocket.instances).toHaveLength(0);
+  });
+
+  it("returns to the form and forgets the token when opening fails", async () => {
+    fetchMock.mockResolvedValueOnce(json({ token: TOKEN }, 201));
+    fetchMock.mockResolvedValueOnce(json({ code: "server_error" }, 500));
+    const { result } = await setup();
+
+    let started = true;
+    await act(async () => {
+      started = await result.current.start(INTAKE);
+    });
+
+    expect(started).toBe(false);
+    expect(result.current.state.phase).toBe("notice");
+    expect(window.sessionStorage.getItem(TOKEN_KEY)).toBeNull();
   });
 
   it("sends a message as pending and confirms it with the server's echo", async () => {
@@ -189,7 +258,8 @@ describe("useChat", () => {
         "m2",
       ]),
     );
-    const [url, init] = calls("/api/chat/conversation")[0];
+    // The first call opened the conversation; the catch-up comes after it.
+    const [url, init] = calls("/api/chat/conversation?")[0];
     expect(url).toBe("/api/chat/conversation?after=m1");
     expect(new Headers(init?.headers).get("Authorization")).toBe(
       `Bearer ${TOKEN}`,
@@ -197,7 +267,7 @@ describe("useChat", () => {
     expect(latest().sent[0]).toEqual({ type: "auth", token: TOKEN });
   });
 
-  it("ends the chat and clears the token on conversation.closed", async () => {
+  it("ends the chat on conversation.closed and keeps the token for the survey", async () => {
     const { result } = await started();
     act(() => latest().emit(created(message("m1", "Take care", "responder"))));
     act(() =>
@@ -210,10 +280,57 @@ describe("useChat", () => {
     );
 
     expect(result.current.state.phase).toBe("ended");
+    expect(result.current.state.closedBy).toBe("responder");
+    expect(result.current.state.surveyDone).toBe(false);
     // A responder close keeps the transcript until the student starts over.
     expect(result.current.state.messages).toHaveLength(1);
-    expect(window.sessionStorage.getItem(TOKEN_KEY)).toBeNull();
+    expect(window.sessionStorage.getItem(TOKEN_KEY)).toBe(TOKEN);
     expect(latest().readyState).toBe(FakeWebSocket.CLOSED);
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const answers = {
+      helpfulness: 4,
+      feeling: "better" as const,
+      use_again: null,
+      comment: "Thanks",
+    };
+    await act(() => result.current.finishSurvey(answers));
+
+    const [url, init] = calls("/api/chat/survey")[0];
+    expect(url).toBe("/api/chat/survey");
+    expect(JSON.parse(String(init?.body))).toEqual(answers);
+    expect(new Headers(init?.headers).get("Authorization")).toBe(
+      `Bearer ${TOKEN}`,
+    );
+    expect(result.current.state.surveyDone).toBe(true);
+    expect(window.sessionStorage.getItem(TOKEN_KEY)).toBeNull();
+  });
+
+  it("keeps the survey open when submitting fails", async () => {
+    const { result } = await started();
+    act(() =>
+      latest().emit(
+        JSON.stringify({
+          type: "conversation.closed",
+          data: { conversation_id: "c1", closed_by: "inactivity" },
+        }),
+      ),
+    );
+    fetchMock.mockResolvedValueOnce(json({ code: "server_error" }, 500));
+
+    let done = true;
+    await act(async () => {
+      done = await result.current.finishSurvey({
+        helpfulness: 3,
+        feeling: null,
+        use_again: null,
+        comment: null,
+      });
+    });
+
+    expect(done).toBe(false);
+    expect(result.current.state.surveyDone).toBe(false);
+    expect(window.sessionStorage.getItem(TOKEN_KEY)).toBe(TOKEN);
   });
 
   it("ends the chat and clears the token on a 4401 close", async () => {
@@ -238,12 +355,19 @@ describe("useChat", () => {
     expect(new Headers(init?.headers).get("Authorization")).toBe(
       `Bearer ${TOKEN}`,
     );
-    expect(window.sessionStorage.getItem(TOKEN_KEY)).toBeNull();
     expect(result.current.state).toEqual({
       phase: "ended",
       messages: [],
       error: null,
+      assigned: true,
+      closedBy: "texter",
+      surveyDone: false,
     });
+
+    // Skipping the survey sends nothing and forgets the token.
+    await act(() => result.current.finishSurvey(null));
+    expect(calls("/api/chat/survey")).toHaveLength(0);
+    expect(window.sessionStorage.getItem(TOKEN_KEY)).toBeNull();
 
     act(() => result.current.startOver());
     expect(result.current.state.phase).toBe("notice");
@@ -270,6 +394,9 @@ describe("useChat", () => {
       phase: "active",
       messages: history,
       error: null,
+      assigned: true,
+      closedBy: null,
+      surveyDone: false,
     });
     expect(calls("/api/chat/sessions")).toHaveLength(0);
 
@@ -277,15 +404,16 @@ describe("useChat", () => {
     expect(latest().sent).toEqual([{ type: "auth", token: TOKEN }]);
   });
 
-  it("resumes with an empty chat when no message has been sent yet", async () => {
+  it("starts fresh when the pre-chat form never finished", async () => {
     window.sessionStorage.setItem(TOKEN_KEY, TOKEN);
     fetchMock.mockResolvedValueOnce(
       json({ code: "no_conversation", detail: "No conversation yet." }, 404),
     );
 
     const { result } = await setup();
-    expect(result.current.state.phase).toBe("active");
-    expect(FakeWebSocket.instances).toHaveLength(1);
+    expect(result.current.state.phase).toBe("notice");
+    expect(window.sessionStorage.getItem(TOKEN_KEY)).toBeNull();
+    expect(FakeWebSocket.instances).toHaveLength(0);
   });
 
   it("drops a stored token the server no longer accepts", async () => {
@@ -300,21 +428,42 @@ describe("useChat", () => {
     expect(FakeWebSocket.instances).toHaveLength(0);
   });
 
-  it("shows a resumed conversation that already closed as ended", async () => {
+  it("shows the closing screen and survey when the student comes back", async () => {
     window.sessionStorage.setItem(TOKEN_KEY, TOKEN);
     fetchMock.mockResolvedValueOnce(
       json({
         id: "c1",
         status: "closed",
+        closed_by: "inactivity",
+        survey_submitted: false,
         messages: [message("m1", "Take care", "responder")],
       }),
     );
 
     const { result } = await setup();
     expect(result.current.state.phase).toBe("ended");
+    expect(result.current.state.closedBy).toBe("inactivity");
+    expect(result.current.state.surveyDone).toBe(false);
     expect(result.current.state.messages).toHaveLength(1);
-    expect(window.sessionStorage.getItem(TOKEN_KEY)).toBeNull();
+    expect(window.sessionStorage.getItem(TOKEN_KEY)).toBe(TOKEN);
     expect(FakeWebSocket.instances).toHaveLength(0);
+  });
+
+  it("skips the survey on return when it was already filed", async () => {
+    window.sessionStorage.setItem(TOKEN_KEY, TOKEN);
+    fetchMock.mockResolvedValueOnce(
+      json({
+        id: "c1",
+        status: "closed",
+        closed_by: "responder",
+        survey_submitted: true,
+        messages: [],
+      }),
+    );
+
+    const { result } = await setup();
+    expect(result.current.state.surveyDone).toBe(true);
+    expect(window.sessionStorage.getItem(TOKEN_KEY)).toBeNull();
   });
 
   it("never logs message bodies or the token", async () => {

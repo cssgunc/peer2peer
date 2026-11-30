@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import type { InboxItem } from "@/lib/portal/queries";
 
 import { ConversationView } from "./ConversationView";
-import { EscalateButton } from "./EscalateButton";
 import { ReportForm } from "./ReportForm";
 
 type ConversationPanelProps = {
@@ -35,13 +34,7 @@ export function ConversationPanel({
       </Button>
       {ended ? (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-xl font-semibold">{item.label}</h2>
-            <EscalateButton
-              conversationId={item.conversation_id}
-              status={item.status}
-            />
-          </div>
+          <h2 className="text-xl font-semibold">{item.label}</h2>
           <p>This conversation has ended.</p>
           <ReportForm
             conversationId={item.conversation_id}
@@ -53,12 +46,6 @@ export function ConversationPanel({
           <ConversationView
             id={item.conversation_id}
             onUnavailable={onUnavailable}
-            headerActions={
-              <EscalateButton
-                conversationId={item.conversation_id}
-                status={item.status}
-              />
-            }
             reportSlot={
               <ReportForm
                 conversationId={item.conversation_id}

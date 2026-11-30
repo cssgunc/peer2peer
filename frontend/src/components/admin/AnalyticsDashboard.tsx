@@ -387,6 +387,14 @@ function Results({ data }: { data: LineAnalytics }) {
       />
 
       <ChartSection
+        title="Resources shared"
+        rows={data.resources}
+        labelHeader="Resource"
+        horizontal
+        note={mayHide ? hiddenNote : undefined}
+      />
+
+      <ChartSection
         title="Outcomes"
         rows={data.outcomes}
         labelHeader="Outcome"
@@ -394,25 +402,101 @@ function Results({ data }: { data: LineAnalytics }) {
         note={mayHide ? hiddenNote : undefined}
       />
 
-      <section className="space-y-1">
-        <h2 className="text-lg font-semibold">Average confidence</h2>
-        {data.confidence_avg === null ? (
+      <ChartSection
+        title="How conversations ended"
+        rows={data.closed_by.map((bucket) => ({
+          label: CLOSED_BY_LABELS[bucket.label] ?? bucket.label,
+          count: bucket.count,
+        }))}
+        labelHeader="Ended by"
+        horizontal
+        note={mayHide ? hiddenNote : undefined}
+      />
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold">Responder check-ins</h2>
+        {data.went_well_avg === null ? (
           <p className="text-sm text-muted-foreground">
             Hidden when fewer than {data.suppression_threshold} conversations
-            have a report.
+            have a post-conversation form.
           </p>
         ) : (
-          <p className="text-2xl font-semibold">
-            {formatNumber(data.confidence_avg)}{" "}
-            <span className="text-sm font-normal text-muted-foreground">
-              out of 5
-            </span>
-          </p>
+          <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Tile
+              label="How it went (avg, out of 5)"
+              value={formatNumber(data.went_well_avg)}
+            />
+            <Tile
+              label="Responder wellbeing (avg, out of 5)"
+              value={formatNumber(data.wellbeing_avg)}
+            />
+            <Tile
+              label="Debriefs requested"
+              value={formatNumber(data.debrief_requests)}
+            />
+          </dl>
         )}
       </section>
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold">Student exit survey</h2>
+        <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Tile label="Responses" value={formatNumber(data.survey_responses)} />
+          <Tile
+            label="Helpfulness (avg, out of 5)"
+            value={
+              data.helpfulness_avg === null
+                ? "Hidden"
+                : formatNumber(data.helpfulness_avg)
+            }
+          />
+        </dl>
+      </section>
+
+      <ChartSection
+        title="Compared with the start, students felt…"
+        rows={data.survey_feeling.map((bucket) => ({
+          label: FEELING_LABELS[bucket.label] ?? bucket.label,
+          count: bucket.count,
+        }))}
+        labelHeader="Feeling"
+        horizontal
+        note={hiddenNote}
+      />
+
+      <ChartSection
+        title="Would use Peer2Peer again"
+        rows={data.survey_use_again.map((bucket) => ({
+          label: USE_AGAIN_LABELS[bucket.label] ?? bucket.label,
+          count: bucket.count,
+        }))}
+        labelHeader="Answer"
+        horizontal
+        note={hiddenNote}
+      />
     </div>
   );
 }
+
+const CLOSED_BY_LABELS: Record<string, string> = {
+  texter: "Student",
+  responder: "Responder",
+  inactivity: "Inactivity",
+  closing_time: "Closing time",
+  system: "After hours",
+};
+
+const FEELING_LABELS: Record<string, string> = {
+  better: "Better",
+  same: "The same",
+  worse: "Worse",
+};
+
+const USE_AGAIN_LABELS: Record<string, string> = {
+  yes: "Yes",
+  no: "No",
+  not_sure: "Not sure",
+};
 
 function Tile({ label, value }: { label: string; value: string }) {
   return (

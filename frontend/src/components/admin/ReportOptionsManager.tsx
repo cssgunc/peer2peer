@@ -20,7 +20,7 @@ import { reportOptionsQueryKey } from "@/lib/portal/queries";
 
 import { SortableList } from "./SortableList";
 
-type Kind = "topic" | "outcome";
+type Kind = "topic" | "resource" | "outcome";
 
 // Mirrors AdminReportOptionDTO in backend/app/schemas/report.py.
 export type ReportOption = {
@@ -38,7 +38,9 @@ const adminReportOptionsQueryKey = ["admin-report-options"] as const;
 
 const KINDS: { kind: Kind; title: string; singular: string }[] = [
   { kind: "topic", title: "Topics", singular: "topic" },
-  { kind: "outcome", title: "Outcomes", singular: "outcome" },
+  { kind: "resource", title: "Resources shared", singular: "resource" },
+  // Optional on the form; retire every outcome to hide the question.
+  { kind: "outcome", title: "Outcomes (optional)", singular: "outcome" },
 ];
 
 function errorMessage(error: unknown) {
@@ -65,7 +67,7 @@ function updateOption(option: ReportOption, changes: Partial<ReportOption>) {
   );
 }
 
-/** Topics and outcomes for the post-conversation report (TDD 4.3.3, 4.7.6). */
+/** Topics, resources shared, and outcomes for the post-conversation form (TDD 4.3.3, 4.7.6). Topics also feed the pre-chat form. */
 export function ReportOptionsManager() {
   const options = useQuery({
     queryKey: adminReportOptionsQueryKey,

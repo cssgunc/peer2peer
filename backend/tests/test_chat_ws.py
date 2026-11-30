@@ -66,7 +66,14 @@ def responder(db: Session) -> Account:
 def token(client: TestClient, responder: Account) -> str:
     response = client.post("/api/chat/sessions")
     assert response.status_code == 201
-    return response.json()["token"]
+    token = response.json()["token"]
+    opened = client.post(
+        "/api/chat/conversation",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"is_unc_student": True},
+    )
+    assert opened.status_code == 201
+    return token
 
 
 @contextmanager
@@ -81,15 +88,11 @@ def authenticated(client: TestClient, token: str) -> Iterator[WebSocketTestSessi
 
 
 def send_first_message(socket: WebSocketTestSession, body: str = "hello") -> dict:
+    # The pre-chat form already opened and assigned the conversation, so only the echo arrives.
     socket.send_json({"type": "message", "body": body})
     echo = socket.receive_json()
     assert echo["type"] == MESSAGE_CREATED
     assert echo["data"]["message"]["sender"] == "texter"
-    status = socket.receive_json()
-    assert status == {
-        "type": STATUS_CHANGED,
-        "data": {"conversation_id": echo["data"]["conversation_id"], "status": "active"},
-    }
     return echo
 
 
@@ -236,22 +239,17 @@ def test_responder_message_reaches_texter_without_private_fields(
                 assert private not in serialized
 
 
-@pytest.mark.parametrize("has_conversation", [False, True])
 def test_ending_over_rest_sends_close_and_disconnects_all_tabs(
-    client: TestClient, db: Session, token: str, has_conversation: bool
+    client: TestClient, db: Session, token: str
 ) -> None:
     with authenticated(client, token) as first, authenticated(client, token) as second:
-        if has_conversation:
-            echo = send_first_message(first)
-            assert second.receive_json() == echo
-            assert second.receive_json()["type"] == STATUS_CHANGED
+        echo = send_first_message(first)
+        assert second.receive_json() == echo
         response = client.post(
             "/api/chat/conversation/end", headers={"Authorization": f"Bearer {token}"}
         )
         assert response.status_code == 204
-        expected = {"closed_by": "texter"}
-        if has_conversation:
-            expected["conversation_id"] = echo["data"]["conversation_id"]
+        expected = {"closed_by": "texter", "conversation_id": echo["data"]["conversation_id"]}
         for socket in (first, second):
             assert socket.receive_json() == {"type": CONVERSATION_CLOSED, "data": expected}
             with pytest.raises(WebSocketDisconnect) as error:

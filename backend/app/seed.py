@@ -8,6 +8,22 @@ SeedFunction = Callable[[Session], None]
 registry: list[SeedFunction] = []
 DEV_PASSWORD = "SuperSecretAdminPassword123"
 
+# The post-conversation form's starting lists from Peer2Peer's Nov 16 spec. The migration that
+# added them inserts the same lists into empty databases.
+DEFAULT_TOPICS = [
+    "Academics",
+    "Relationships",
+    "Family",
+    "Friendships or loneliness",
+    "Identity",
+    "Stress or anxiety",
+    "Low mood",
+    "Health",
+    "Grief or loss",
+    "Other",
+]
+DEFAULT_RESOURCES = ["CAPS", "988", "Crisis Text Line", "911", "Other"]
+
 
 def register(seed: SeedFunction) -> SeedFunction:
     """Register an idempotent seed function, also usable as a decorator."""
@@ -81,8 +97,9 @@ def seed_faqs_and_statistics(session: Session) -> None:
         ("Anonymity", "What information is retained?", "Draft: pending the privacy policy.", False),
         (
             "Safety",
-            "When might someone escalate a concern?",
-            "Draft: pending the safety protocol.",
+            "What if I need more help than Peer2Peer can give?",
+            "Draft: your peer responder can share resources like CAPS, 988, and the Crisis Text "
+            "Line.",
             False,
         ),
     ]
@@ -188,19 +205,14 @@ def seed_report_options(session: Session) -> None:
 
     from app.models import ReportOption, ReportOptionKind
 
+    # Topics and resources shared match the migration's defaults (Nov 16 spec). Outcomes are
+    # optional on the form, so development seeds a few to exercise it.
     samples = [
-        (ReportOptionKind.TOPIC, "Academic stress"),
-        (ReportOptionKind.TOPIC, "Relationships"),
-        (ReportOptionKind.TOPIC, "Loneliness"),
-        (ReportOptionKind.TOPIC, "Family stress"),
-        (ReportOptionKind.TOPIC, "Loss of loved one"),
-        (ReportOptionKind.TOPIC, "Fitting in"),
-        (ReportOptionKind.TOPIC, "Roommate problems"),
-        (ReportOptionKind.TOPIC, "Life transitions"),
-        (ReportOptionKind.OUTCOME, "Felt heard"),
+        *((ReportOptionKind.TOPIC, label) for label in DEFAULT_TOPICS),
+        *((ReportOptionKind.RESOURCE, label) for label in DEFAULT_RESOURCES),
+        (ReportOptionKind.OUTCOME, "Conversation ended naturally"),
         (ReportOptionKind.OUTCOME, "Referred to a resource"),
-        (ReportOptionKind.OUTCOME, "Explored coping strategies"),
-        (ReportOptionKind.OUTCOME, "Discussed setting boundaries"),
+        (ReportOptionKind.OUTCOME, "Shift lead took over"),
     ]
 
     # won't duplicate values after running "make seed" again

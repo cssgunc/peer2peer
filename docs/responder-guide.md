@@ -1,6 +1,6 @@
 # Responder guide
 
-Issue [#122](https://github.com/cssgunc/peer2peer/issues/122) adds two ways for staff to read the escalation protocol and resource guide: the `/portal/guide` page and a Guide button in the portal top bar. The button opens a right-side panel without navigating or unmounting the current page, so a conversation draft stays in place. The panel fills mobile screens and keeps its Close button visible while the content scrolls. Escape closes the panel and returns focus to Guide.
+Issue [#122](https://github.com/cssgunc/peer2peer/issues/122) adds two ways for staff to read the resource guide and how to reach the on-call shift lead: the `/portal/guide` page and a Guide button in the portal top bar. The button opens a right-side panel without navigating or unmounting the current page, so a conversation draft stays in place. The panel fills mobile screens and keeps its Close button visible while the content scrolls. Escape closes the panel and returns focus to Guide.
 
 ## API and content
 
@@ -8,7 +8,7 @@ Issue [#122](https://github.com/cssgunc/peer2peer/issues/122) adds two ways for 
 
 The route returns the `portal.guide` content block as `ContentBlockDTO`: `slug`, `title`, `body_md`, and `updated_at`. It uses the existing `get_block` service, returning saved content when available and the registered default otherwise. Reading the default does not create a database row. The public `/api/content/portal.guide` route continues to return 404.
 
-The default text remains a placeholder until Peer2Peer and CAPS supply the protocol. Both views render the title from the content block and its body through the existing safe Markdown component.
+The default text remains a placeholder until Peer2Peer writes it. There is no CAPS escalation pipeline (TDD 4.3.2): the guide covers which resources to share and how to text the shift lead. Both views render the title from the content block and its body through the existing safe Markdown component.
 
 ## Frontend data
 

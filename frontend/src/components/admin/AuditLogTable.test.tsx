@@ -77,8 +77,8 @@ beforeEach(() => {
           {
             id: 1,
             actor_display_name: null,
-            action: "escalation.view",
-            target_type: "escalation",
+            action: "conversation.view_transcript",
+            target_type: "conversation",
             target_id: null,
             created_at: "2026-01-15T12:00:00Z",
           },
@@ -112,11 +112,11 @@ describe("AuditLogTable", () => {
     // selecting an action
     await user.selectOptions(
       screen.getByLabelText("Action"),
-      "escalation.view",
+      "conversation.view_transcript",
     );
     await waitFor(() =>
       expect(auditLogRequests()).toContain(
-        "/api/admin/audit-log?page=1&action=escalation.view",
+        "/api/admin/audit-log?page=1&action=conversation.view_transcript",
       ),
     );
 
@@ -124,7 +124,7 @@ describe("AuditLogTable", () => {
     await user.selectOptions(screen.getByLabelText("Actor"), "actor-1");
     await waitFor(() =>
       expect(auditLogRequests()).toContain(
-        "/api/admin/audit-log?page=1&action=escalation.view&actor=actor-1",
+        "/api/admin/audit-log?page=1&action=conversation.view_transcript&actor=actor-1",
       ),
     );
 
@@ -132,7 +132,7 @@ describe("AuditLogTable", () => {
     await user.click(await screen.findByRole("button", { name: "Next" }));
     await waitFor(() =>
       expect(auditLogRequests()).toContain(
-        "/api/admin/audit-log?page=2&action=escalation.view&actor=actor-1",
+        "/api/admin/audit-log?page=2&action=conversation.view_transcript&actor=actor-1",
       ),
     );
   });

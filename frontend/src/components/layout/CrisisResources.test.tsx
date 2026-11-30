@@ -77,7 +77,7 @@ describe("CrisisResources", () => {
     expect(screen.queryByText("Emergency Services")).not.toBeInTheDocument();
   });
 
-  it("shows phone numbers as visible tel: links", async () => {
+  it("shows phone numbers as visible tel: links, and text lines as sms: links", async () => {
     render(await CrisisResources());
 
     expect(
@@ -85,7 +85,7 @@ describe("CrisisResources", () => {
     ).toHaveAttribute("href", "tel:9195550100");
     expect(screen.getByRole("link", { name: "741741" })).toHaveAttribute(
       "href",
-      "tel:741741",
+      "sms:741741",
     );
   });
 

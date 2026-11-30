@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ApiError, apiFetch } from "@/lib/api";
 import {
@@ -23,13 +24,111 @@ type ReportFormProps = {
 // Mirrors SubmitReportDTO in backend/app/schemas/report.py.
 type SubmitReport = {
   topic_ids: string[];
-  outcome_id: string;
-  confidence: number;
+  resource_ids: string[];
+  outcome_id: string | null;
+  went_well: number;
+  wellbeing: number;
+  debrief_requested: boolean;
+  notes: string | null;
 };
+
+const NOTES_MAX = 1000;
 
 export function ReportForm(props: ReportFormProps) {
   // Answers belong to one conversation, including when the parent changes its selection.
   return <ConversationReportForm key={props.conversationId} {...props} />;
+}
+
+type Option = { id: string; label: string };
+
+function CheckboxList({
+  id,
+  name,
+  options,
+  selected,
+  onChange,
+  disabled,
+}: {
+  id: string;
+  name: string;
+  options: Option[];
+  selected: string[];
+  onChange: (next: string[]) => void;
+  disabled: boolean;
+}) {
+  return options.map((option) => (
+    <Label
+      key={option.id}
+      htmlFor={`${id}-${name}-${option.id}`}
+      className="min-h-11"
+    >
+      <Checkbox
+        id={`${id}-${name}-${option.id}`}
+        checked={selected.includes(option.id)}
+        disabled={disabled}
+        onCheckedChange={(checked) =>
+          onChange(
+            checked === true
+              ? [...selected, option.id]
+              : selected.filter((optionId) => optionId !== option.id),
+          )
+        }
+      />
+      {option.label}
+    </Label>
+  ));
+}
+
+function Scale({
+  id,
+  legend,
+  low,
+  high,
+  value,
+  onChange,
+  disabled,
+}: {
+  id: string;
+  legend: string;
+  low: string;
+  high: string;
+  value: string;
+  onChange: (value: string) => void;
+  disabled: boolean;
+}) {
+  return (
+    <fieldset>
+      <legend id={`${id}-legend`} className="mb-2 font-medium">
+        {legend}
+      </legend>
+      <ToggleGroup
+        type="single"
+        variant="outline"
+        value={value}
+        onValueChange={onChange}
+        disabled={disabled}
+        aria-labelledby={`${id}-legend`}
+        aria-describedby={`${id}-help`}
+        aria-required="true"
+      >
+        {[1, 2, 3, 4, 5].map((n) => (
+          <ToggleGroupItem
+            key={n}
+            value={String(n)}
+            className="min-h-11 min-w-11"
+            aria-label={
+              n === 1 ? `1 — ${low}` : n === 5 ? `5 — ${high}` : String(n)
+            }
+          >
+            {n}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <p id={`${id}-help`} className="mt-2 text-sm text-muted-foreground">
+        1: {low} · 5: {high}
+      </p>
+    </fieldset>
+  );
 }
 
 function ConversationReportForm({
@@ -40,8 +139,12 @@ function ConversationReportForm({
   const queryClient = useQueryClient();
   const options = useReportOptions();
   const [topicIds, setTopicIds] = useState<string[]>([]);
+  const [resourceIds, setResourceIds] = useState<string[]>([]);
   const [outcomeId, setOutcomeId] = useState("");
-  const [confidence, setConfidence] = useState("");
+  const [wentWell, setWentWell] = useState("");
+  const [wellbeing, setWellbeing] = useState("");
+  const [debrief, setDebrief] = useState(false);
+  const [notes, setNotes] = useState("");
 
   const submission = useMutation({
     retry: false,
@@ -75,23 +178,31 @@ function ConversationReportForm({
     },
   });
 
+  const known = (list: Option[] | undefined, ids: string[]) =>
+    ids.every((optionId) => list?.some((option) => option.id === optionId));
+
   const canSubmit =
     !submission.isPending &&
     !submission.isSuccess &&
     topicIds.length > 0 &&
-    topicIds.every((topicId) =>
-      options.data?.topics.some((topic) => topic.id === topicId),
-    ) &&
-    options.data?.outcomes.some((outcome) => outcome.id === outcomeId) &&
-    confidence !== "";
+    known(options.data?.topics, topicIds) &&
+    known(options.data?.resources, resourceIds) &&
+    (outcomeId === "" || known(options.data?.outcomes, [outcomeId])) &&
+    wentWell !== "" &&
+    wellbeing !== "" &&
+    notes.length <= NOTES_MAX;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSubmit) return;
     submission.mutate({
       topic_ids: topicIds,
-      outcome_id: outcomeId,
-      confidence: Number(confidence),
+      resource_ids: resourceIds,
+      outcome_id: outcomeId || null,
+      went_well: Number(wentWell),
+      wellbeing: Number(wellbeing),
+      debrief_requested: debrief,
+      notes: notes.trim() || null,
     });
   }
 
@@ -112,8 +223,7 @@ function ConversationReportForm({
     );
   }
 
-  const unavailable =
-    options.data.topics.length === 0 || options.data.outcomes.length === 0;
+  const unavailable = options.data.topics.length === 0;
   const disabled = submission.isPending || submission.isSuccess;
 
   return (
@@ -123,9 +233,15 @@ function ConversationReportForm({
       aria-busy={submission.isPending}
       className="space-y-6"
     >
-      <h2 id={`${id}-title`} className="text-xl font-semibold">
-        Post-conversation report
-      </h2>
+      <div className="space-y-1">
+        <h2 id={`${id}-title`} className="text-xl font-semibold">
+          Post-conversation form
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          File this now if you can. Every form must be filed before you end your
+          shift.
+        </p>
+      </div>
       {unavailable && (
         <p role="alert">
           Report options are unavailable. Please contact a coordinator.
@@ -136,101 +252,117 @@ function ConversationReportForm({
         <p id={`${id}-topics-help`} className="text-sm text-muted-foreground">
           Choose at least one topic.
         </p>
-        {options.data.topics.map((topic) => (
-          <Label
-            key={topic.id}
-            htmlFor={`${id}-topic-${topic.id}`}
-            className="min-h-11"
+        <CheckboxList
+          id={id}
+          name="topic"
+          options={options.data.topics}
+          selected={topicIds}
+          onChange={setTopicIds}
+          disabled={disabled}
+        />
+      </fieldset>
+      {options.data.resources.length > 0 && (
+        <fieldset
+          className="space-y-2"
+          aria-describedby={`${id}-resources-help`}
+        >
+          <legend className="font-medium">Resources shared</legend>
+          <p
+            id={`${id}-resources-help`}
+            className="text-sm text-muted-foreground"
           >
-            <Checkbox
-              id={`${id}-topic-${topic.id}`}
-              checked={topicIds.includes(topic.id)}
-              disabled={disabled}
-              onCheckedChange={(checked) =>
-                setTopicIds((current) =>
-                  checked === true
-                    ? [...current, topic.id]
-                    : current.filter((topicId) => topicId !== topic.id),
-                )
-              }
-            />
-            {topic.label}
-          </Label>
-        ))}
-      </fieldset>
-      <fieldset>
-        <legend id={`${id}-outcome`} className="mb-2 font-medium">
-          Outcome
-        </legend>
-        <RadioGroup
-          aria-labelledby={`${id}-outcome`}
-          name={`${id}-outcome`}
-          value={outcomeId}
-          onValueChange={setOutcomeId}
+            Leave blank if you didn&apos;t share any.
+          </p>
+          <CheckboxList
+            id={id}
+            name="resource"
+            options={options.data.resources}
+            selected={resourceIds}
+            onChange={setResourceIds}
+            disabled={disabled}
+          />
+        </fieldset>
+      )}
+      {options.data.outcomes.length > 0 && (
+        <fieldset>
+          <legend id={`${id}-outcome`} className="mb-2 font-medium">
+            Outcome (optional)
+          </legend>
+          <RadioGroup
+            aria-labelledby={`${id}-outcome`}
+            name={`${id}-outcome`}
+            value={outcomeId}
+            onValueChange={setOutcomeId}
+            disabled={disabled}
+          >
+            {options.data.outcomes.map((outcome) => (
+              <Label
+                key={outcome.id}
+                htmlFor={`${id}-outcome-${outcome.id}`}
+                className="min-h-11"
+              >
+                <RadioGroupItem
+                  id={`${id}-outcome-${outcome.id}`}
+                  value={outcome.id}
+                />
+                {outcome.label}
+              </Label>
+            ))}
+          </RadioGroup>
+        </fieldset>
+      )}
+      <Scale
+        id={`${id}-went-well`}
+        legend="How did the conversation go?"
+        low="Not well"
+        high="Very well"
+        value={wentWell}
+        onChange={setWentWell}
+        disabled={disabled}
+      />
+      <Scale
+        id={`${id}-wellbeing`}
+        legend="How are you feeling?"
+        low="Not okay"
+        high="Doing well"
+        value={wellbeing}
+        onChange={setWellbeing}
+        disabled={disabled}
+      />
+      <Label htmlFor={`${id}-debrief`} className="min-h-11">
+        <Checkbox
+          id={`${id}-debrief`}
+          checked={debrief}
           disabled={disabled}
-          required
-        >
-          {options.data.outcomes.map((outcome) => (
-            <Label
-              key={outcome.id}
-              htmlFor={`${id}-outcome-${outcome.id}`}
-              className="min-h-11"
-            >
-              <RadioGroupItem
-                id={`${id}-outcome-${outcome.id}`}
-                value={outcome.id}
-              />
-              {outcome.label}
-            </Label>
-          ))}
-        </RadioGroup>
-      </fieldset>
-      <fieldset>
-        <legend id={`${id}-confidence`} className="mb-2 font-medium">
-          Confidence
-        </legend>
-        <ToggleGroup
-          type="single"
-          variant="outline"
-          value={confidence}
-          onValueChange={setConfidence}
+          onCheckedChange={(checked) => setDebrief(checked === true)}
+        />
+        Request a debrief with the shift lead
+      </Label>
+      <div className="space-y-2">
+        <Label htmlFor={`${id}-notes`} className="font-medium">
+          Notes for the shift lead (optional)
+        </Label>
+        <Textarea
+          id={`${id}-notes`}
+          value={notes}
+          maxLength={NOTES_MAX}
           disabled={disabled}
-          aria-labelledby={`${id}-confidence`}
-          aria-describedby={`${id}-confidence-help`}
-          aria-required="true"
-        >
-          {[1, 2, 3, 4, 5].map((value) => (
-            <ToggleGroupItem
-              key={value}
-              value={String(value)}
-              className="min-h-11 min-w-11"
-              aria-label={
-                value === 1
-                  ? "1 — Not confident"
-                  : value === 5
-                    ? "5 — Very confident"
-                    : String(value)
-              }
-            >
-              {value}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-        <p
-          id={`${id}-confidence-help`}
-          className="mt-2 text-sm text-muted-foreground"
-        >
-          1: Not confident · 5: Very confident
+          onChange={(event) => setNotes(event.target.value)}
+          aria-describedby={`${id}-notes-help`}
+        />
+        <p id={`${id}-notes-help`} className="text-sm text-muted-foreground">
+          Don&apos;t include anything that could identify the student.{" "}
+          {notes.length}/{NOTES_MAX}
         </p>
-      </fieldset>
+      </div>
       {submission.isError && (
         <p role="alert" className="text-destructive">
-          Your report could not be submitted. Your answers have been kept.
-          Please try again.
+          Your form could not be submitted. Your answers have been kept. Please
+          try again.
         </p>
       )}
       <Button type="submit" disabled={!canSubmit} className="min-h-11">
-        {submission.isPending ? "Submitting…" : "Submit report"}
+        {submission.isPending ? "Submitting…" : "Submit form"}
       </Button>
     </form>
   );

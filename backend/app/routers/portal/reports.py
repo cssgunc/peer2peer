@@ -14,13 +14,14 @@ from app.models import (
     Account,
     Conversation,
     ConversationReport,
+    ConversationReportResource,
     ConversationReportTopic,
     ConversationStatus,
     ReportOption,
     ReportOptionKind,
 )
 from app.schemas.report import SubmitReportDTO
-from app.services.assignment import assign_queued, notify_assigned
+from app.services.reports import set_notes
 
 # require_staff, not require_on_shift: a responder who just ended their shift still files their
 # last report.
@@ -54,31 +55,43 @@ def submit_report(
         )
 
     topic_ids = set(payload.topic_ids)
+    resource_ids = set(payload.resource_ids)
+    outcome_ids = {payload.outcome_id} if payload.outcome_id is not None else set()
     active_kinds = {
         option_id: kind
         for option_id, kind in db.execute(
             select(ReportOption.id, ReportOption.kind).where(
-                ReportOption.id.in_(topic_ids | {payload.outcome_id}),
+                ReportOption.id.in_(topic_ids | resource_ids | outcome_ids),
                 ReportOption.is_active.is_(True),
             )
         )
     }
-    if active_kinds.get(payload.outcome_id) != ReportOptionKind.OUTCOME or any(
-        active_kinds.get(topic_id) != ReportOptionKind.TOPIC for topic_id in topic_ids
-    ):
-        raise AppError(422, "invalid_option", "Choose active topics and an active outcome.")
+    expected = (
+        [(option_id, ReportOptionKind.TOPIC) for option_id in topic_ids]
+        + [(option_id, ReportOptionKind.RESOURCE) for option_id in resource_ids]
+        + [(option_id, ReportOptionKind.OUTCOME) for option_id in outcome_ids]
+    )
+    if any(active_kinds.get(option_id) != kind for option_id, kind in expected):
+        raise AppError(422, "invalid_option", "Choose active options from each list.")
 
     report = ConversationReport(
         conversation_id=conversation.id,
         account_id=account.id,
         outcome_id=payload.outcome_id,
-        confidence=payload.confidence,
+        went_well=payload.went_well,
+        wellbeing=payload.wellbeing,
+        debrief_requested=payload.debrief_requested,
         submitted_at=now,
     )
+    set_notes(report, payload.notes)
     db.add(report)
     db.flush()
     db.add_all(
         ConversationReportTopic(report_id=report.id, option_id=topic_id) for topic_id in topic_ids
+    )
+    db.add_all(
+        ConversationReportResource(report_id=report.id, option_id=option_id)
+        for option_id in resource_ids
     )
     db.flush()
 
@@ -91,9 +104,4 @@ def submit_report(
             "data": {"conversation_id": str(conversation.id), "has_report": True},
         },
     )
-    # Filing may make the responder eligible again.
-    for assigned in assign_queued(db, now):
-        assignee = db.get(Account, assigned.assigned_account_id)
-        if assignee is not None:
-            notify_assigned(db, assigned, assignee)
     db.commit()

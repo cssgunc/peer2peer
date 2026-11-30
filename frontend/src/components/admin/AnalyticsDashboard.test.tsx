@@ -57,9 +57,17 @@ const response: LineAnalytics = {
   duration_seconds: { median: 1500 },
   message_count: { median: 18.5 },
   after_hours_attempts: 7,
+  closed_by: [{ label: "inactivity", count: 6 }],
   topics: [{ label: "Stress", count: 12 }],
+  resources: [{ label: "988", count: 5 }],
   outcomes: [],
-  confidence_avg: null,
+  went_well_avg: 4.2,
+  wellbeing_avg: 3.8,
+  debrief_requests: 2,
+  survey_responses: 9,
+  helpfulness_avg: null,
+  survey_feeling: [{ label: "better", count: 7 }],
+  survey_use_again: [],
   series: [
     { date: "2026-11-18", conversations: 3 },
     { date: "2026-11-19", conversations: 0 },
@@ -84,6 +92,7 @@ const website: WebsiteAnalytics = {
 };
 
 let queryClient: QueryClient;
+let analytics: LineAnalytics;
 let fetchMock: ReturnType<typeof vi.fn>;
 
 const analyticsRequests = () =>
@@ -110,6 +119,7 @@ beforeEach(() => {
   // Fake only Date, so "today" is fixed but promises and timers run normally.
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 10, 19, 12));
+  analytics = response;
   navigation.setSearch("");
   navigation.router.replace.mockClear();
   queryClient = new QueryClient({
@@ -117,7 +127,7 @@ beforeEach(() => {
   });
   fetchMock = vi.fn(async (path: string) =>
     Response.json(
-      path.startsWith("/api/admin/analytics/website?") ? website : response,
+      path.startsWith("/api/admin/analytics/website?") ? website : analytics,
     ),
   );
   vi.stubGlobal("fetch", fetchMock);
@@ -208,15 +218,26 @@ describe("AnalyticsDashboard", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("notes hidden groups and a suppressed confidence average", async () => {
+  it("notes hidden groups and shows check-ins and survey results", async () => {
     renderDashboard();
 
     await screen.findByText("After-hours attempts");
     expect(
       screen.getAllByText("Groups with fewer than 5 conversations are hidden."),
-    ).toHaveLength(2);
+    ).toHaveLength(6);
+    expect(tileValue("Debriefs requested")).toBe("2");
+    expect(tileValue("Responses")).toBe("9");
+    expect(tileValue("Helpfulness (avg, out of 5)")).toBe("Hidden");
+  });
+
+  it("explains a suppressed check-in average", async () => {
+    analytics = { ...response, went_well_avg: null, wellbeing_avg: null };
+    renderDashboard();
+
     expect(
-      screen.getByText("Hidden when fewer than 5 conversations have a report."),
+      await screen.findByText(
+        "Hidden when fewer than 5 conversations have a post-conversation form.",
+      ),
     ).toBeInTheDocument();
   });
 

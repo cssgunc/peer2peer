@@ -38,9 +38,8 @@ class Settings(BaseSettings):
 
     # Key version -> base64-encoded 32-byte AES key (TDD 4.6.7). The highest version encrypts.
     message_keys: dict[int, str]
-    escalation_keys: dict[int, str]
 
-    @field_validator("message_keys", "escalation_keys")
+    @field_validator("message_keys")
     @classmethod
     def _check_keys(cls, keys: dict[int, str]) -> dict[int, str]:
         # Error messages name only the version, never the key itself.

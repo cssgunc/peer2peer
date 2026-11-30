@@ -66,11 +66,11 @@ afterEach(() => {
 });
 
 describe("PortalShell", () => {
-  it("shows a coordinator every link, including all 11 admin links", () => {
+  it("shows a coordinator every link, including all 12 admin links", () => {
     mockMe("coordinator");
     renderShell();
 
-    expect(adminLabels).toHaveLength(11);
+    expect(adminLabels).toHaveLength(12);
     expect(navLinks()).toEqual(["Inbox", "Guide", ...adminLabels]);
     expect(screen.getByText("Staff Member")).toBeInTheDocument();
     expect(screen.getByText("Page content")).toBeInTheDocument();

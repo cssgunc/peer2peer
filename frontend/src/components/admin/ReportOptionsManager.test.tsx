@@ -91,7 +91,7 @@ function renderManager() {
   );
 }
 
-const list = (name: "Topics" | "Outcomes") =>
+const list = (name: "Topics" | "Outcomes (optional)" | "Resources shared") =>
   screen.getByRole("region", { name });
 const group = (region: HTMLElement, name: "Active" | "Inactive") => {
   const heading = within(region).getByRole("heading", {
@@ -137,13 +137,15 @@ describe("ReportOptionsManager", () => {
       "Homesickness",
     ]);
     expect(labelsIn(group(list("Topics"), "Inactive"))).toEqual(["Old topic"]);
-    expect(labelsIn(group(list("Outcomes"), "Active"))).toEqual([
+    expect(labelsIn(group(list("Outcomes (optional)"), "Active"))).toEqual([
       "Support provided",
       "Referred to CAPS",
     ]);
     // No inactive outcomes, so no inactive group.
     expect(
-      within(list("Outcomes")).queryByRole("heading", { name: /^Inactive/ }),
+      within(list("Outcomes (optional)")).queryByRole("heading", {
+        name: /^Inactive/,
+      }),
     ).toBeNull();
     expect(screen.getByText(/can't be deleted/)).toBeVisible();
     expect(screen.queryByRole("button", { name: /delete/i })).toBeNull();
@@ -151,7 +153,7 @@ describe("ReportOptionsManager", () => {
 
   it.each([
     ["Topics", "New topic", "topic", "Grief"],
-    ["Outcomes", "New outcome", "outcome", "Safety plan made"],
+    ["Outcomes (optional)", "New outcome", "outcome", "Safety plan made"],
   ] as const)(
     "creating from %s sends kind %s",
     async (listName, button, kind, label) => {
@@ -256,7 +258,7 @@ describe("ReportOptionsManager", () => {
         body: { ids: ["t1", "t3", "t2"] },
       },
     ]);
-    expect(labelsIn(group(list("Outcomes"), "Active"))).toEqual([
+    expect(labelsIn(group(list("Outcomes (optional)"), "Active"))).toEqual([
       "Support provided",
       "Referred to CAPS",
     ]);
@@ -280,7 +282,9 @@ describe("ReportOptionsManager", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
-      expect(within(list("Outcomes")).getByText("Supported")).toBeVisible(),
+      expect(
+        within(list("Outcomes (optional)")).getByText("Supported"),
+      ).toBeVisible(),
     );
     expect(writes()).toEqual([
       {
@@ -384,7 +388,9 @@ describe("ReportOptionsManager", () => {
     await screen.findByText("Academic stress");
 
     expect(
-      await within(list("Outcomes")).findByText(/No active outcomes/),
+      await within(list("Outcomes (optional)")).findByText(
+        /No active outcomes/,
+      ),
     ).toBeVisible();
   });
 

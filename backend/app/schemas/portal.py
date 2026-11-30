@@ -2,9 +2,23 @@ import uuid
 from datetime import datetime
 
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
-from app.models import Channel, ConversationStatus, DeliveryStatus, Message, MessageSender
+from app.models import (
+    Channel,
+    Conversation,
+    ConversationStatus,
+    DeliveryStatus,
+    Message,
+    MessageSender,
+)
 from app.services.inbox import InboxRow
+from app.services.intake import (
+    conversation_label,
+    decrypt_nickname,
+    intake_topic_labels,
+    nickname,
+)
 from app.services.messages import message_body
 
 
@@ -44,8 +58,10 @@ class InboxItemDTO(BaseModel):
     def from_row(cls, row: InboxRow) -> InboxItemDTO:
         return cls(
             conversation_id=row.id,
-            # label_number is always set by handle_inbound; never show "Texter None".
-            label="Texter" if row.label_number is None else f"Texter {row.label_number}",
+            label=conversation_label(
+                row.label_number,
+                decrypt_nickname(row.nickname_ciphertext, row.nickname_key_version),
+            ),
             channel=row.channel,
             status=row.status,
             opened_at=row.opened_at,
@@ -56,12 +72,36 @@ class InboxItemDTO(BaseModel):
 
 
 class PortalConversationDTO(BaseModel):
-    """A conversation with its messages as shown to a responder."""
+    """A conversation with its messages as shown to a responder.
+
+    The pre-chat answers are the only things the student said about themselves.
+    """
 
     conversation_id: uuid.UUID
     label: str
+    nickname: str | None = None
+    intake_topics: list[str] = []
+    has_used_before: bool | None = None
     channel: Channel
     status: ConversationStatus
     opened_at: datetime
     closed_at: datetime | None
     messages: list[PortalMessageDTO]
+
+
+def portal_conversation_dto(
+    db: Session, conversation: Conversation, messages: list[Message]
+) -> PortalConversationDTO:
+    name = nickname(conversation)
+    return PortalConversationDTO(
+        conversation_id=conversation.id,
+        label=conversation_label(conversation.label_number, name),
+        nickname=name,
+        intake_topics=intake_topic_labels(db, conversation.id),
+        has_used_before=conversation.has_used_before,
+        channel=conversation.channel,
+        status=conversation.status,
+        opened_at=conversation.opened_at,
+        closed_at=conversation.closed_at,
+        messages=[PortalMessageDTO.from_message(message) for message in messages],
+    )

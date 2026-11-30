@@ -5,6 +5,7 @@ events and adapter sends queued here. The after-hours check (TDD 4.6.5) runs bef
 (TDD 4.6.6).
 """
 
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -14,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.channels import ADAPTERS
 from app.config import get_settings
+from app.errors import AppError
 from app.events import MESSAGE_CREATED, Event, portal_topic, publish_after_commit, run_after_commit
 from app.models import (
     Account,
@@ -27,6 +29,7 @@ from app.models import (
 from app.schemas.portal import PortalMessageDTO
 from app.services.after_hours import handle_after_hours
 from app.services.assignment import assign_conversation, notify_assigned
+from app.services.intake import set_intake, validate_topics
 from app.services.messages import add_message
 
 # Any constant works; it only has to be the same everywhere labels are picked.
@@ -49,16 +52,15 @@ def handle_inbound(
     body: str,
     now: datetime,
     provider_message_id: str | None = None,
+    *,
+    require_open: bool = False,
 ) -> InboundResult:
-    texter = db.scalar(
-        select(Texter).where(Texter.channel == channel, Texter.identity_hash == identity_hash)
-    )
-    if texter is None:
-        texter = Texter(channel=channel, identity_hash=identity_hash, last_seen_at=now)
-        db.add(texter)
-        db.flush()
-    else:
-        texter.last_seen_at = now
+    """Store an inbound message, opening a conversation if none is open.
+
+    With `require_open`, a texter with no open conversation gets a 409 instead: web chat opens
+    conversations only through the pre-chat form (`open_conversation`).
+    """
+    texter = _find_or_create_texter(db, channel, identity_hash, now)
 
     conversation = db.scalar(
         select(Conversation)
@@ -70,15 +72,9 @@ def handle_inbound(
     )
     is_new_conversation = conversation is None
     if conversation is None:
-        conversation = Conversation(
-            texter_id=texter.id,
-            channel=channel,
-            label_number=_next_label_number(db, now),
-            status=ConversationStatus.QUEUED,
-            opened_at=now,
-        )
-        db.add(conversation)
-        db.flush()
+        if require_open:
+            raise AppError(409, "no_open_conversation", "This conversation has ended.")
+        conversation = _new_conversation(db, texter, channel, now)
 
     message = add_message(db, conversation, MessageSender.TEXTER, body, now)
     if channel == Channel.WEB:
@@ -89,21 +85,84 @@ def handle_inbound(
         message.provider_message_id = provider_message_id
         db.flush()
 
-    # Must run before assignment: an after-hours conversation may be closed here.
-    handle_after_hours(db, conversation, is_new_conversation, now)
-
-    if is_new_conversation and conversation.status == ConversationStatus.QUEUED:
-        assignee = assign_conversation(db, conversation, now)
-        if assignee is not None:
-            notify_assigned(db, conversation, assignee)
+    if is_new_conversation:
+        _after_open(db, conversation, now)
 
     if conversation.assigned_account_id is not None:
         publish_after_commit(
             db,
             portal_topic(conversation.assigned_account_id),
-            _portal_message_event(conversation, message),
+            portal_message_event(conversation, message),
         )
     return InboundResult(conversation, message, is_new_conversation)
+
+
+def open_conversation(
+    db: Session,
+    texter: Texter,
+    now: datetime,
+    *,
+    topic_ids: list[uuid.UUID],
+    nickname: str | None,
+    has_used_before: bool | None,
+) -> Conversation:
+    """Open a web conversation from the pre-chat form, before the student types anything.
+
+    Each chat token opens one conversation, so two conversations can never share an identity.
+    """
+    if db.scalar(select(Conversation.id).where(Conversation.texter_id == texter.id).limit(1)):
+        raise AppError(409, "conversation_exists", "This chat already has a conversation.")
+    topic_ids = list(validate_topics(db, topic_ids))
+    texter.last_seen_at = now
+    conversation = _new_conversation(db, texter, texter.channel, now)
+    # The inactivity clock starts when the student opens the chat.
+    conversation.last_texter_message_at = now
+    set_intake(
+        db,
+        conversation,
+        topic_ids=topic_ids,
+        nickname=nickname,
+        has_used_before=has_used_before,
+    )
+    _after_open(db, conversation, now)
+    return conversation
+
+
+def _find_or_create_texter(
+    db: Session, channel: Channel, identity_hash: bytes, now: datetime
+) -> Texter:
+    texter = db.scalar(
+        select(Texter).where(Texter.channel == channel, Texter.identity_hash == identity_hash)
+    )
+    if texter is None:
+        texter = Texter(channel=channel, identity_hash=identity_hash, last_seen_at=now)
+        db.add(texter)
+        db.flush()
+    else:
+        texter.last_seen_at = now
+    return texter
+
+
+def _new_conversation(db: Session, texter: Texter, channel: Channel, now: datetime) -> Conversation:
+    conversation = Conversation(
+        texter_id=texter.id,
+        channel=channel,
+        label_number=_next_label_number(db, now),
+        status=ConversationStatus.QUEUED,
+        opened_at=now,
+    )
+    db.add(conversation)
+    db.flush()
+    return conversation
+
+
+def _after_open(db: Session, conversation: Conversation, now: datetime) -> None:
+    # Must run before assignment: an after-hours conversation may be closed here.
+    handle_after_hours(db, conversation, True, now)
+    if conversation.status == ConversationStatus.QUEUED:
+        assignee = assign_conversation(db, conversation, now)
+        if assignee is not None:
+            notify_assigned(db, conversation, assignee)
 
 
 def send_responder_message(
@@ -118,11 +177,11 @@ def send_responder_message(
     adapter = ADAPTERS[conversation.channel]
     run_after_commit(db, lambda: adapter.send(conversation, message))
     # The responder's other tabs show the message too.
-    publish_after_commit(db, portal_topic(account.id), _portal_message_event(conversation, message))
+    publish_after_commit(db, portal_topic(account.id), portal_message_event(conversation, message))
     return message
 
 
-def _portal_message_event(conversation: Conversation, message: Message) -> Event:
+def portal_message_event(conversation: Conversation, message: Message) -> Event:
     return {
         "type": MESSAGE_CREATED,
         "data": {

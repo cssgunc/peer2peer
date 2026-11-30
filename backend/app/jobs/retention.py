@@ -6,8 +6,6 @@ from sqlalchemy.orm import Session
 from app.models import (
     AuthSession,
     Conversation,
-    Escalation,
-    EscalationStatus,
     FeedbackSubmission,
     Message,
     Texter,
@@ -24,22 +22,17 @@ def purge_expired_content(db: Session, now: datetime) -> int:
     """Delete expired message content, unlink texters, and drop expired sessions, feedback,
     and page views.
 
-    Conversation rows and reports stay so analytics keep working (TDD 4.6.7). Conversations
-    with an escalation that isn't closed are skipped and purged once it closes.
+    Conversation rows, reports, and exit surveys stay so analytics keep working (TDD 4.6.7).
+    The nickname is student-written, so it goes with the messages.
     """
     message_cutoff = now - timedelta(days=get_setting(db, "message_retention_days"))
     feedback_cutoff = now - timedelta(days=get_setting(db, "feedback_retention_days"))
 
-    # SKIP LOCKED also skips a conversation while an escalation insert holds its key-share lock.
     rows = db.execute(
         select(Conversation.id, Conversation.texter_id)
         .where(
             Conversation.closed_at < message_cutoff,
             Conversation.messages_purged_at.is_(None),
-            ~exists().where(
-                Escalation.conversation_id == Conversation.id,
-                Escalation.status != EscalationStatus.CLOSED,
-            ),
         )
         .order_by(Conversation.closed_at, Conversation.id)
         .limit(PURGE_BATCH_SIZE)
@@ -53,7 +46,12 @@ def purge_expired_content(db: Session, now: datetime) -> int:
         db.execute(
             update(Conversation)
             .where(Conversation.id.in_(conversation_ids))
-            .values(texter_id=None, messages_purged_at=now)
+            .values(
+                texter_id=None,
+                messages_purged_at=now,
+                nickname_ciphertext=None,
+                nickname_key_version=None,
+            )
         )
     if texter_ids:
         # Only texters this pass unlinked: a new web texter has no conversation yet.

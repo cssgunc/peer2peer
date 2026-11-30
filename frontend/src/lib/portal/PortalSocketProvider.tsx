@@ -83,6 +83,10 @@ function applyEvent(queryClient: QueryClient, event: PortalEvent) {
       queryClient.invalidateQueries({
         queryKey: conversationQueryKey(event.data.conversation_id),
       });
+      if (event.data.reassigned === true) {
+        // A shift lead took it over; the refetch above drops it from this inbox.
+        toast("Your shift lead took over a conversation");
+      }
       break;
     case "message.created":
       appendMessage(

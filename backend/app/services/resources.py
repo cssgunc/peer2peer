@@ -68,6 +68,7 @@ SEED_RESOURCES: list[dict[str, Any]] = [
         "description": "Text HOME to 741741 to reach a trained crisis counselor 24/7.",
         "url": "https://www.crisistextline.org",
         "phone": "741741",
+        "is_crisis": True,
         "is_published": True,
         "display_order": 2,
         "tags": ["Crisis/Urgent"],

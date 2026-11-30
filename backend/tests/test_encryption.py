@@ -34,12 +34,6 @@ def test_tampered_ciphertext_raises() -> None:
         decrypt(bytes(tampered), version, KeyPurpose.MESSAGE)
 
 
-def test_message_key_cannot_decrypt_escalation() -> None:
-    ciphertext, version = encrypt("hello", KeyPurpose.ESCALATION)
-    with pytest.raises(InvalidTag):
-        decrypt(ciphertext, version, KeyPurpose.MESSAGE)
-
-
 def test_new_key_version_encrypts_and_old_still_decrypts(monkeypatch: pytest.MonkeyPatch) -> None:
     keys = get_settings().message_keys
     old_version = max(keys)
@@ -71,7 +65,6 @@ def test_unknown_key_version_raises() -> None:
 def test_settings_reject_bad_keys(keys: dict[int, str], monkeypatch: pytest.MonkeyPatch) -> None:
     # Set via env, not init kwargs: pydantic-settings merges dict values across sources.
     monkeypatch.setenv("MESSAGE_KEYS", json.dumps(keys))
-    monkeypatch.setenv("ESCALATION_KEYS", json.dumps({1: _new_key()}))
     with pytest.raises(ValidationError) as excinfo:
         Settings(_env_file=None)
     assert [error["loc"] for error in excinfo.value.errors()] == [("message_keys",)]

@@ -106,6 +106,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chat/topics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Topics
+         * @description Active topics for the optional pre-chat question; the same list responders tag with.
+         */
+        get: operations["list_topics_api_chat_topics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chat/conversation": {
         parameters: {
             query?: never;
@@ -116,7 +136,31 @@ export interface paths {
         /** Get Conversation */
         get: operations["get_conversation_api_chat_conversation_get"];
         put?: never;
-        post?: never;
+        /**
+         * Start Conversation
+         * @description Open the conversation from the pre-chat form, so the student waits for a responder.
+         */
+        post: operations["start_conversation_api_chat_conversation_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chat/survey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * File Survey
+         * @description The student's optional exit survey. Works after "End conversation" revoked the token.
+         */
+        post: operations["file_survey_api_chat_survey_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -219,6 +263,23 @@ export interface paths {
         put?: never;
         /** Submit Feedback */
         post: operations["submit_feedback_api_feedback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pageviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Page View */
+        post: operations["create_page_view_api_pageviews_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -379,6 +440,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/analytics/website": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Website Analytics */
+        get: operations["get_website_analytics_api_admin_analytics_website_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/analytics/line.csv": {
         parameters: {
             query?: never;
@@ -429,6 +507,74 @@ export interface paths {
         head?: never;
         /** Update Feedback */
         patch: operations["update_feedback_api_admin_feedback__feedback_id__patch"];
+        trace?: never;
+    };
+    "/api/admin/live-conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Live Conversations */
+        get: operations["list_live_conversations_api_admin_live_conversations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/live-conversations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Live Conversation */
+        get: operations["get_live_conversation_api_admin_live_conversations__id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/conversation-records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Conversation Records */
+        get: operations["list_conversation_records_api_admin_conversation_records_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/conversation-records/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Conversation Record */
+        get: operations["get_conversation_record_api_admin_conversation_records__id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/admin/audit-log": {
@@ -903,7 +1049,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/portal/conversations/{conversation_id}/escalate": {
+    "/api/portal/conversations/{id}/take-over": {
         parameters: {
             query?: never;
             header?: never;
@@ -912,42 +1058,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Escalate */
-        post: operations["escalate_api_portal_conversations__conversation_id__escalate_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/admin/escalations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Escalations */
-        get: operations["list_escalations_api_admin_escalations_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/admin/escalations/{escalation_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Escalation */
-        get: operations["get_escalation_api_admin_escalations__escalation_id__get"];
-        put?: never;
-        post?: never;
+        /**
+         * Take Over Conversation
+         * @description A shift lead takes over an open conversation (TDD 4.6.6).
+         *
+         *     The student sees no change: texters never learn who is responding.
+         */
+        post: operations["take_over_conversation_api_portal_conversations__id__take_over_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1252,7 +1369,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "account.create" | "account.update" | "account.deactivate" | "account.reset_password" | "settings.update" | "content.update" | "hours.update" | "hours_exception.create" | "hours_exception.update" | "hours_exception.delete" | "report_option.create" | "report_option.update" | "feedback.delete" | "escalation.create" | "escalation.view" | "faq.create" | "faq.update" | "faq.delete" | "statistic.create" | "statistic.update" | "statistic.delete" | "fit_guide.create" | "fit_guide.update" | "fit_guide.delete" | "resource.create" | "resource.update" | "resource.delete" | "resource_tag.create" | "resource_tag.update" | "resource_tag.delete" | "faq.reorder" | "statistic.reorder" | "fit_guide.reorder" | "resource.reorder" | "resource_tag.reorder" | "report_option.reorder";
+        AuditAction: "account.create" | "account.update" | "account.deactivate" | "account.reset_password" | "settings.update" | "content.update" | "hours.update" | "hours_exception.create" | "hours_exception.update" | "hours_exception.delete" | "report_option.create" | "report_option.update" | "feedback.delete" | "conversation.view_live" | "conversation.view_transcript" | "conversation.take_over" | "faq.create" | "faq.update" | "faq.delete" | "statistic.create" | "statistic.update" | "statistic.delete" | "fit_guide.create" | "fit_guide.update" | "fit_guide.delete" | "resource.create" | "resource.update" | "resource.delete" | "resource_tag.create" | "resource_tag.update" | "resource_tag.delete" | "faq.reorder" | "statistic.reorder" | "fit_guide.reorder" | "resource.reorder" | "resource_tag.reorder" | "report_option.reorder";
         /**
          * AuditLogDTO
          * @description Summary of an audit event. Deliberately excludes the metadata column (TDD 4.7.1).
@@ -1304,6 +1421,12 @@ export interface components {
              */
             id: string;
             status: components["schemas"]["ConversationStatus"];
+            closed_by?: components["schemas"]["ClosedBy"] | null;
+            /**
+             * Survey Submitted
+             * @default false
+             */
+            survey_submitted: boolean;
             /** Messages */
             messages: components["schemas"]["ChatMessageDTO"][];
         };
@@ -1333,6 +1456,21 @@ export interface components {
             /** Conversation Id */
             conversation_id?: string | null;
         };
+        /** ChatTopicDTO */
+        ChatTopicDTO: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+        };
+        /**
+         * ClosedBy
+         * @enum {string}
+         */
+        ClosedBy: "texter" | "responder" | "inactivity" | "closing_time" | "system";
         /** ContentBlockDTO */
         ContentBlockDTO: {
             /** Slug */
@@ -1343,6 +1481,85 @@ export interface components {
             body_md: string;
             /** Updated At */
             updated_at: string | null;
+        };
+        /** ConversationRecordDTO */
+        ConversationRecordDTO: {
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            /** Label */
+            label: string;
+            /**
+             * Opened At
+             * Format: date-time
+             */
+            opened_at: string;
+            /** Closed At */
+            closed_at: string | null;
+            closed_by: components["schemas"]["ClosedBy"] | null;
+            /** Message Count */
+            message_count: number;
+            /** Responder */
+            responder: string | null;
+            /** Has Report */
+            has_report: boolean;
+            /** Has Survey */
+            has_survey: boolean;
+            /** Debrief Requested */
+            debrief_requested: boolean;
+            /** Transcript Available */
+            transcript_available: boolean;
+            /** Intake Topics */
+            intake_topics: string[];
+            /** Has Used Before */
+            has_used_before: boolean | null;
+            report: components["schemas"]["RecordReportDTO"] | null;
+            survey: components["schemas"]["RecordSurveyDTO"] | null;
+            /** Messages */
+            messages: components["schemas"]["PortalMessageDTO"][] | null;
+        };
+        /** ConversationRecordPageDTO */
+        ConversationRecordPageDTO: {
+            /** Items */
+            items: components["schemas"]["ConversationRecordSummaryDTO"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+        };
+        /** ConversationRecordSummaryDTO */
+        ConversationRecordSummaryDTO: {
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            /** Label */
+            label: string;
+            /**
+             * Opened At
+             * Format: date-time
+             */
+            opened_at: string;
+            /** Closed At */
+            closed_at: string | null;
+            closed_by: components["schemas"]["ClosedBy"] | null;
+            /** Message Count */
+            message_count: number;
+            /** Responder */
+            responder: string | null;
+            /** Has Report */
+            has_report: boolean;
+            /** Has Survey */
+            has_survey: boolean;
+            /** Debrief Requested */
+            debrief_requested: boolean;
+            /** Transcript Available */
+            transcript_available: boolean;
         };
         /**
          * ConversationStatus
@@ -1381,69 +1598,23 @@ export interface components {
             /** Temporary Password */
             temporary_password: string;
         };
-        /** CreatedEscalationDTO */
-        CreatedEscalationDTO: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-        };
         /**
          * DeliveryStatus
          * @enum {string}
          */
         DeliveryStatus: "received" | "sent" | "delivered" | "failed";
         /**
-         * EscalationDTO
-         * @description An escalation as coordinators see it (TDD 4.7.1). Never includes texter_id or identity data.
-         *
-         *     TODO(escalation-protocol): the final shape waits on the CAPS protocol.
+         * ExitSurveyInputDTO
+         * @description The student's optional exit survey. Every answer may be left out.
          */
-        EscalationDTO: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Conversation Label */
-            conversation_label: string;
-            status: components["schemas"]["EscalationStatus"];
-            /** Created By Display Name */
-            created_by_display_name: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
+        ExitSurveyInputDTO: {
+            /** Helpfulness */
+            helpfulness?: number | null;
+            feeling?: components["schemas"]["SurveyFeeling"] | null;
+            use_again?: components["schemas"]["SurveyUseAgain"] | null;
+            /** Comment */
+            comment?: string | null;
         };
-        /** EscalationDetailDTO */
-        EscalationDetailDTO: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Conversation Label */
-            conversation_label: string;
-            status: components["schemas"]["EscalationStatus"];
-            /** Created By Display Name */
-            created_by_display_name: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Payload */
-            payload: {
-                [key: string]: unknown;
-            } | null;
-        };
-        /**
-         * EscalationStatus
-         * @enum {string}
-         */
-        EscalationStatus: "open" | "handed_off" | "closed";
         /** FaqDTO */
         FaqDTO: {
             /**
@@ -1667,16 +1838,54 @@ export interface components {
             message_count: components["schemas"]["MedianDTO"];
             /** After Hours Attempts */
             after_hours_attempts: number;
+            /** Closed By */
+            closed_by: components["schemas"]["AnalyticsBucketDTO"][];
             /** Topics */
             topics: components["schemas"]["AnalyticsBucketDTO"][];
+            /** Resources */
+            resources: components["schemas"]["AnalyticsBucketDTO"][];
             /** Outcomes */
             outcomes: components["schemas"]["AnalyticsBucketDTO"][];
-            /** Confidence Avg */
-            confidence_avg: number | null;
+            /** Went Well Avg */
+            went_well_avg: number | null;
+            /** Wellbeing Avg */
+            wellbeing_avg: number | null;
+            /** Debrief Requests */
+            debrief_requests: number | null;
+            /** Survey Responses */
+            survey_responses: number;
+            /** Helpfulness Avg */
+            helpfulness_avg: number | null;
+            /** Survey Feeling */
+            survey_feeling: components["schemas"]["AnalyticsBucketDTO"][];
+            /** Survey Use Again */
+            survey_use_again: components["schemas"]["AnalyticsBucketDTO"][];
             /** Series */
             series: components["schemas"]["AnalyticsDayDTO"][];
             /** Suppression Threshold */
             suppression_threshold: number;
+        };
+        /** LiveConversationDTO */
+        LiveConversationDTO: {
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            /** Label */
+            label: string;
+            status: components["schemas"]["ConversationStatus"];
+            /** Assigned To */
+            assigned_to: string | null;
+            /** Assigned To Me */
+            assigned_to_me: boolean;
+            /**
+             * Opened At
+             * Format: date-time
+             */
+            opened_at: string;
+            /** Last Message At */
+            last_message_at: string | null;
         };
         /** MeDTO */
         MeDTO: {
@@ -1704,9 +1913,21 @@ export interface components {
          * @enum {string}
          */
         MessageSender: "texter" | "responder" | "system";
+        /** PageViewInputDTO */
+        PageViewInputDTO: {
+            /**
+             * Path
+             * @enum {string}
+             */
+            path: "/" | "/about" | "/contact" | "/faq" | "/resources";
+            /** Referrer Host */
+            referrer_host?: string | null;
+        };
         /**
          * PortalConversationDTO
          * @description A conversation with its messages as shown to a responder.
+         *
+         *     The pre-chat answers are the only things the student said about themselves.
          */
         PortalConversationDTO: {
             /**
@@ -1716,6 +1937,15 @@ export interface components {
             conversation_id: string;
             /** Label */
             label: string;
+            /** Nickname */
+            nickname?: string | null;
+            /**
+             * Intake Topics
+             * @default []
+             */
+            intake_topics: string[];
+            /** Has Used Before */
+            has_used_before?: boolean | null;
             channel: components["schemas"]["Channel"];
             status: components["schemas"]["ConversationStatus"];
             /**
@@ -1748,6 +1978,44 @@ export interface components {
             created_at: string;
             delivery_status: components["schemas"]["DeliveryStatus"] | null;
         };
+        /** RecordReportDTO */
+        RecordReportDTO: {
+            /** Responder */
+            responder: string | null;
+            /** Topics */
+            topics: string[];
+            /** Resources */
+            resources: string[];
+            /** Outcome */
+            outcome: string | null;
+            /** Went Well */
+            went_well: number;
+            /** Wellbeing */
+            wellbeing: number;
+            /** Debrief Requested */
+            debrief_requested: boolean;
+            /** Notes */
+            notes: string | null;
+            /**
+             * Submitted At
+             * Format: date-time
+             */
+            submitted_at: string;
+        };
+        /** RecordSurveyDTO */
+        RecordSurveyDTO: {
+            /** Helpfulness */
+            helpfulness: number | null;
+            feeling: components["schemas"]["SurveyFeeling"] | null;
+            use_again: components["schemas"]["SurveyUseAgain"] | null;
+            /** Comment */
+            comment: string | null;
+            /**
+             * Submitted At
+             * Format: date-time
+             */
+            submitted_at: string;
+        };
         /** ReorderDTO */
         ReorderDTO: {
             /** Ids */
@@ -1777,11 +2045,13 @@ export interface components {
          * ReportOptionKind
          * @enum {string}
          */
-        ReportOptionKind: "topic" | "outcome";
+        ReportOptionKind: "topic" | "outcome" | "resource";
         /** ReportOptionsDTO */
         ReportOptionsDTO: {
             /** Topics */
             topics: components["schemas"]["ReportOptionDTO"][];
+            /** Resources */
+            resources: components["schemas"]["ReportOptionDTO"][];
             /** Outcomes */
             outcomes: components["schemas"]["ReportOptionDTO"][];
         };
@@ -1931,6 +2201,28 @@ export interface components {
             /** Channels */
             channels: ("web" | "sms")[];
         };
+        /**
+         * StartConversationDTO
+         * @description The pre-chat form (TDD 4.3.1). Only the UNC-student answer is required, and it must be yes.
+         *
+         *     That answer is checked, not stored: a conversation can't exist without it.
+         */
+        StartConversationDTO: {
+            /**
+             * Is Unc Student
+             * @constant
+             */
+            is_unc_student: true;
+            /**
+             * Topic Ids
+             * @default []
+             */
+            topic_ids: string[];
+            /** Nickname */
+            nickname?: string | null;
+            /** Has Used Before */
+            has_used_before?: boolean | null;
+        };
         /** StatisticDTO */
         StatisticDTO: {
             /**
@@ -1984,13 +2276,34 @@ export interface components {
             /** Topic Ids */
             topic_ids: string[];
             /**
-             * Outcome Id
-             * Format: uuid
+             * Resource Ids
+             * @default []
              */
-            outcome_id: string;
-            /** Confidence */
-            confidence: number;
+            resource_ids: string[];
+            /** Outcome Id */
+            outcome_id?: string | null;
+            /** Went Well */
+            went_well: number;
+            /** Wellbeing */
+            wellbeing: number;
+            /**
+             * Debrief Requested
+             * @default false
+             */
+            debrief_requested: boolean;
+            /** Notes */
+            notes?: string | null;
         };
+        /**
+         * SurveyFeeling
+         * @enum {string}
+         */
+        SurveyFeeling: "better" | "same" | "worse";
+        /**
+         * SurveyUseAgain
+         * @enum {string}
+         */
+        SurveyUseAgain: "yes" | "no" | "not_sure";
         /** TemporaryPasswordDTO */
         TemporaryPasswordDTO: {
             /** Temporary Password */
@@ -2041,6 +2354,40 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** WebsiteAnalyticsDTO */
+        WebsiteAnalyticsDTO: {
+            range: components["schemas"]["AnalyticsRangeDTO"];
+            /** Page Views */
+            page_views: number;
+            /** Visitors */
+            visitors: number;
+            /** Visits */
+            visits: number;
+            /** Avg Visit Seconds */
+            avg_visit_seconds: number | null;
+            /** Pages */
+            pages: components["schemas"]["AnalyticsBucketDTO"][];
+            /** Sources */
+            sources: components["schemas"]["AnalyticsBucketDTO"][];
+            /** Series */
+            series: components["schemas"]["WebsiteDayDTO"][];
+            /** Suppression Threshold */
+            suppression_threshold: number;
+            /** Retention Days */
+            retention_days: number;
+        };
+        /** WebsiteDayDTO */
+        WebsiteDayDTO: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Page Views */
+            page_views: number;
+            /** Visitors */
+            visitors: number;
         };
         /** WeeklyWindowDTO */
         WeeklyWindowDTO: {
@@ -2225,6 +2572,26 @@ export interface operations {
             };
         };
     };
+    list_topics_api_chat_topics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatTopicDTO"][];
+                };
+            };
+        };
+    };
     get_conversation_api_chat_conversation_get: {
         parameters: {
             query?: {
@@ -2244,6 +2611,70 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ChatConversationDTO"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_conversation_api_chat_conversation_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartConversationDTO"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatConversationDTO"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    file_survey_api_chat_survey_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExitSurveyInputDTO"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -2388,6 +2819,37 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["FeedbackInputDTO"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_page_view_api_pageviews_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageViewInputDTO"];
             };
         };
         responses: {
@@ -2685,6 +3147,38 @@ export interface operations {
             };
         };
     };
+    get_website_analytics_api_admin_analytics_website_get: {
+        parameters: {
+            query?: {
+                start?: string | null;
+                end?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebsiteAnalyticsDTO"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     export_line_analytics_api_admin_analytics_line_csv_get: {
         parameters: {
             query?: {
@@ -2799,6 +3293,120 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FeedbackDTO"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_live_conversations_api_admin_live_conversations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveConversationDTO"][];
+                };
+            };
+        };
+    };
+    get_live_conversation_api_admin_live_conversations__id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalConversationDTO"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_conversation_records_api_admin_conversation_records_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                debrief?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationRecordPageDTO"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_conversation_record_api_admin_conversation_records__id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationRecordDTO"];
                 };
             };
             /** @description Validation Error */
@@ -3949,76 +4557,23 @@ export interface operations {
             };
         };
     };
-    escalate_api_portal_conversations__conversation_id__escalate_post: {
+    take_over_conversation_api_portal_conversations__id__take_over_post: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                conversation_id: string;
+                id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            201: {
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["CreatedEscalationDTO"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_escalations_api_admin_escalations_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EscalationDTO"][];
-                };
-            };
-        };
-    };
-    get_escalation_api_admin_escalations__escalation_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                escalation_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EscalationDetailDTO"];
-                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

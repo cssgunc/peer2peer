@@ -54,7 +54,7 @@ type ConversationViewProps = {
   id: string;
   /** Called when the conversation can't be loaded (404), so the inbox can clear its selection. */
   onUnavailable?: () => void;
-  /** Room in the header for the escalate button. */
+  /** Extra controls for the header. */
   headerActions?: ReactNode;
   /** Where the post-conversation report form goes once the conversation has ended. */
   reportSlot?: ReactNode;
@@ -212,6 +212,7 @@ function ConversationViewInner({
               {openedFormat.format(new Date(data.opened_at))}
             </time>
           </p>
+          <IntakeSummary conversation={data} />
         </div>
         <div className="flex items-center gap-2">
           <GuidePanel />
@@ -233,7 +234,7 @@ function ConversationViewInner({
         messages={messages}
         onRetry={retry}
         self="responder"
-        labels={{ texter: data.label, responder: "You" }}
+        labels={{ texter: data.nickname || data.label, responder: "You" }}
       />
       {closed ? (
         <div className="flex flex-col gap-3 border-t border-border p-3">
@@ -244,5 +245,24 @@ function ConversationViewInner({
         <Composer onSend={send} />
       )}
     </section>
+  );
+}
+
+/** The student's pre-chat answers: the only things they told us about themselves. */
+function IntakeSummary({ conversation }: { conversation: PortalConversation }) {
+  const topics = conversation.intake_topics ?? [];
+  const usedBefore = conversation.has_used_before;
+  if (topics.length === 0 && usedBefore == null) return null;
+  return (
+    <p className="text-sm text-muted-foreground">
+      {topics.length > 0 && <>Hopes to talk about: {topics.join(", ")}</>}
+      {topics.length > 0 && usedBefore != null && (
+        <span aria-hidden="true"> · </span>
+      )}
+      {usedBefore != null &&
+        (usedBefore
+          ? "Has used Peer2Peer before"
+          : "First time using Peer2Peer")}
+    </p>
   );
 }

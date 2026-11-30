@@ -2,7 +2,7 @@
 
 | **Author**         | Caleb Han                                                          |
 | ------------------ | ------------------------------------------------------------------ |
-| **Last Updated**   | Sep 30, 2026                                                       |
+| **Last Updated**   | Nov 30, 2026                                                       |
 | **Status**         | Draft                                                              |
 | **Reviewers**      | Mason Mines                                                        |
 | **Relevant Links** | P/PS + Design: Peer2Peer · Peer2Peer Tech Spec · Prototype Site · Repo |
@@ -12,6 +12,9 @@
 - `!!` Undetermined. Needs input from Peer2Peer
 - `!?` Decided by CSSG, but confirm with Peer2Peer
 - `??` Undecided. Engineering call, to be made by CSSG
+- `✅` Resolved. Kept where the answer is worth seeing next to the decision
+
+Peer2Peer's in-website chat spec (added Nov 16) settled most of the `!!` questions: web chat, no CAPS escalation pipeline, after-hours auto-close, 30-day transcripts, inactivity timing, a pre-chat form, and a student exit survey. Section 6 lists what is still open.
 
 ---
 
@@ -26,11 +29,11 @@ Anonymity is the constraint every other decision is checked against. If a design
 See the Background and Problem Description sections of the P/PS + Design. The points that most shape this design:
 
 - Responders must never see who they are talking to, and their access ends when their shift does
-- Some identifying information may need to be stored for escalation, but only where responders can't reach it
+- No identifying information is stored about students. Escalation means suggesting resources, not handing a student off to anyone
 - Content changes every semester and is edited by non-developers
 - Peer2Peer needs usage numbers for funding, without analytics ever touching message content
 - Independent hosting (not UNC), on a budget of a few hundred dollars a month at most
-- The messaging channel (SMS or in-website chat) is not yet chosen
+- The messaging channel is in-website chat `✅`. SMS stays possible later as a second channel adapter
 
 ## 3. Goals & Non-Goals
 
@@ -44,16 +47,17 @@ Each goal has a measurable check that doubles as an acceptance criterion.
 | G2 | Channel-agnostic portal | Adding SMS after web chat requires a new channel adapter and webhook route only, with no changes to portal code or conversation tables |
 | G3 | Mobile-first public site | Lighthouse mobile performance ≥ 90 and accessibility = 100 on every public page; WCAG 2.1 AA contrast |
 | G4 | Coordinator-managed content | Hours, stats, resources, FAQs, and crisis numbers editable in the portal; changes are live on the public site within 60 seconds |
-| G5 | Line and website analytics | Coordinators can see conversation counts, first-response time, conversation length, topic and outcome trends, and site traffic, with no message content in any analytics store |
+| G5 | Line and website analytics | Coordinators can see conversation counts, first-response time, conversation length, topic and resource trends, responder check-ins, exit-survey results, and site traffic, with no message content in any analytics store |
 | G6 | Data minimization | Message bodies are encrypted at rest and purged on the retention schedule; aggregate metrics survive the purge |
 | G7 | Stay within budget | Infrastructure ≈ $20/month plus domain (web chat); SMS costs track the P/PS estimates |
 
 ### 3.2 Non-Goals
 
 - Crisis intervention or clinical tooling. The platform points emergencies to 911, CAPS, and 988
-- Writing the privacy policy, escalation protocol, or training. We build to what Peer2Peer and CAPS decide
+- Writing the privacy policy or training. We build to what Peer2Peer decides
+- Any hand-off to CAPS or another service. Escalation is suggesting and linking resources, plus a shift lead taking over a chat (see 4.3.2) `✅`
 - Native mobile apps
-- Multiple concurrent responders at launch (the design supports it; the UI and assignment logic target one)
+- Multiple concurrent responders at launch. Each shift has one responder signed in and one shift lead on call. The assignment logic already handles more than one responder
 - UNC Onyen / SSO sign-in
 
 ---
@@ -63,9 +67,9 @@ Each goal has a measurable check that doubles as an acceptance criterion.
 ### 4.1 Target Users
 
 **Student (texter)**
-- UNC students and the general public, mostly on phones
+- UNC-Chapel Hill students (undergraduate, graduate, or professional), mostly on phones. Anyone can read the public site; only students who confirm they are UNC students can start a chat
 - User goal: decide whether Peer2Peer fits, then start an anonymous conversation or find another resource
-- No account. Identified to the system only by an anonymous session (web chat) or a hashed phone number (SMS)
+- No account. Identified to the system only by an anonymous browser session. An optional nickname is the only name a responder ever sees
 
 **Responder**
 - Trained peer responders, signed in for a shift
@@ -73,10 +77,14 @@ Each goal has a measurable check that doubles as an acceptance criterion.
 - Can see only conversations assigned to them, only while on shift
 
 **Coordinator**
-- Peer2Peer leadership (e.g. Jada)
-- User goal: manage responder accounts, edit site content, view analytics, and (if the privacy policy allows) open escalation records
-- Has every responder permission plus the coordinator tools
+- Peer2Peer leadership (e.g. Jada) and shift leads
+- User goal: manage responder accounts, edit site content, view analytics, read finished transcripts (for 30 days) and post-chat forms, and, as shift lead, read a live conversation and take it over
+- Has every responder permission plus the coordinator tools. "Requires a password leadership has but responders don't" is met by the coordinator role
 - `!?` Whether coordinators also take shifts as responders. The design allows it
+
+**Shift lead** `✅`
+- An advisor or experienced responder on call for each shift, not signed in by default. The responder contacts them by text outside the platform
+- When needed, the shift lead signs in with a coordinator account, starts a shift, reads the live conversation, and takes it over (see 4.6.6)
 
 ### 4.2 System Architecture
 
@@ -86,10 +94,11 @@ Each goal has a measurable check that doubles as an acceptance criterion.
  Student (browser) ─┼──▶ Next.js frontend ──(server fetch / rewrites /api/*)──▶ FastAPI backend ──▶ Postgres  │
  Responder/Coord.  ─┼──▶   (public site + portal UI)                            │  REST + WebSocket   (managed)│
                     │                                                           │                             │
- Student (SMS) ─────┼──▶ Twilio ──(webhook, signed)────────────────────────────▶│                             │
+ Student (SMS*) ────┼──▶ Twilio ──(webhook, signed)────────────────────────────▶│                             │
                     │         ◀──(REST API, outbound SMS)─────────────────────────┘                             │
                     └─────────────────────────────────────────────────────────────────────────────────────────┘
                       Website analytics: public page views stored in our own Postgres, no cookies, no third party
+                      * SMS is not at launch; shown for the later channel adapter
 ```
 
 - **Frontend (Next.js 16, App Router):** serves the public site and the portal. Public pages are server-rendered and cached; content edits trigger on-demand revalidation
@@ -102,11 +111,11 @@ Each goal has a measurable check that doubles as an acceptance criterion.
 
 #### 4.3.1 Public Site
 
-All public pages are mobile-first, meet WCAG 2.1 AA, and render the crisis-resources footer (911, CAPS 24/7, 988) from editable content.
+All public pages are mobile-first, meet WCAG 2.1 AA, and render the crisis-resources footer (911, CAPS 919-966-3658, 988, Crisis Text Line 741741) from editable content.
 
 **Home**
-- Live status banner: "Responders are online" when at least one responder is on shift with a recent heartbeat; otherwise "Offline", the next open time from the hours schedule, and crisis resources (see 4.6.5)
-- Tagline, what the line is and isn't, hours
+- Live status banner: "Responders are online" when at least one responder is on shift with a recent heartbeat; otherwise "Offline", the next open time from the hours schedule, and crisis resources (see 4.6.5). `!?` Peer2Peer described this as "based on our hours"; we show on-shift status so the site never says "online" when nobody is there. Confirm
+- Tagline (default "A Heel who gets it, whenever you need one", a site setting), what the line is and isn't, hours
 - Primary CTAs: Start a conversation (→ Text Us) and Find resources
 - How It Works steps with a sample conversation (content block)
 - What Is Peer Support? (content block; `!!` stays on Home or moves to About)
@@ -135,8 +144,16 @@ All public pages are mobile-first, meet WCAG 2.1 AA, and render the crisis-resou
 **Text Us**
 - How to reach the line, repeated from Home, as a standalone page for flyers and QR codes
 - Web chat: the chat window lives here (see 4.6.2)
-- SMS: the phone number, with a `sms:` link on mobile
 - Shows the same online/offline state as the banner
+- The chat moves through four screens:
+  1. **Pre-chat:** what the service is and isn't; emergency resources (CAPS 919-966-3658, Crisis Text Line 741741, 988 call or text, 911) with a one-tap "Connect to 988" (`sms:988`, which opens the phone's messages app); then a short form:
+     - "Are you a UNC-Chapel Hill student (undergraduate, graduate, or professional)?" Required, and must be yes. Answering no shows the resources instead of the chat
+     - Topics you hope to discuss: optional multi-select from the same topic list as the responder form
+     - First name or nickname: optional, "Any name or nickname is fine." Max 40 characters
+     - "Have you used Peer2Peer before?" Optional yes/no
+  2. **Waiting:** "You'll be connected with a peer responder shortly", with the same emergency resources
+  3. **Chat:** messages, and "End conversation" with a confirm step
+  4. **Closing:** the optional exit survey (4 questions, skippable), then a thank-you and the resources. A student whose conversation closed while they were away (inactivity or closing time) sees this screen when they come back
 
 **Authentication (public):** none.
 
@@ -150,33 +167,43 @@ All public pages are mobile-first, meet WCAG 2.1 AA, and render the crisis-resou
 
 **Inbox**
 - Queued and active conversations assigned to the responder, newest activity first
-- Each conversation is labeled "Texter N", where N is a per-conversation counter. The label is **not** stable across conversations, so a responder can't recognize a returning texter
+- Each conversation is labeled "Texter N", where N is a per-conversation counter. The label is **not** stable across conversations, so a responder can't recognize a returning texter. If the student gave a nickname, the label leads with it ("Sam · Texter 4")
+- The conversation header shows the pre-chat answers: topics, and whether they've used the service before
 - Unread indicators and a new-conversation sound/notification (browser Notification API, opt-in)
 
 **Conversation view**
 - Full message history for the current conversation, live-updating over WebSocket
 - Typing indicator (`??` nice-to-have)
-- "End conversation" button. The texter can also end it; `!?` inactive conversations auto-close after 30 minutes
+- "End conversation" button. The texter can also end it
+- Inactivity `✅`: after 60 minutes with no message from the student, the system sends "Just checking in — I'm still here whenever you're ready. If we don't hear from you in the next 30 minutes, this conversation will close, but you're always welcome to start a new one." After 90 minutes it closes. Both thresholds and the message are coordinator-editable
+- Closing time `✅`: when a posted open window ends (e.g. 1:00 am), every remaining conversation closes. Conversations never carry over to another day
 - Ended conversations leave the inbox once the post-conversation form is submitted
 - Escalation protocol and resource guide open in a side panel at any time
 
-**Post-conversation form**
-- Required after every ended conversation before the responder can pick up a new one `!?`
-- Topics (multi-select from a coordinator-managed list), outcome (single-select, coordinator-managed), confidence (1 to 5)
-- No free-text fields
+**Post-conversation form** `✅`
+- Shown as soon as a conversation ends. Every form must be filed before the responder can end their shift (`report_required` setting). It no longer blocks the next conversation
+- Topics (multi-select, coordinator-managed; default list: academics, relationships, family, friendships or loneliness, identity, stress or anxiety, low mood, health, grief or loss, other)
+- Resources shared (multi-select, coordinator-managed; default CAPS, 988, Crisis Text Line, 911, other). May be empty
+- How the conversation went (1 to 5)
+- How the responder is feeling (1 to 5), with a "Request a debrief with the shift lead" checkbox
+- Optional notes for the shift lead (max 1,000 characters, encrypted like messages)
+- Outcome (single-select) `!?`: in the earlier spec but not the Nov 16 one. Kept as optional; the form hides it when no outcome options are active
+- Stored indefinitely; readable by coordinators only
 
-**Escalation**
-- `!!` Entirely dependent on the CAPS protocol. The design reserves an `escalation` record, a coordinator-only view, and access logging (see 4.6.7). The responder-side action is a button that opens the protocol and creates the record
+**Escalation** `✅`
+- No pipeline to CAPS and no escalation record. Escalating means suggesting and linking resources (the guide panel and "Resources shared" on the form)
+- If the responder needs help, they text the on-call shift lead outside the platform. The shift lead can give guidance over text or sign in and take over the conversation (4.6.6)
 
 #### 4.3.3 Coordinator Tools
 
 Everything a responder has, plus:
 
 - **Accounts:** create, deactivate, reset password, change role. Deactivation immediately revokes all sessions
-- **Content:** hours (weekly schedule + date exceptions), site settings, content blocks, FAQs, fit-guide items, resources and tags, statistics, crisis numbers, topics and outcomes for the post-conversation form
+- **Content:** hours (weekly schedule + date exceptions), site settings, content blocks, FAQs, fit-guide items, resources and tags, statistics, crisis numbers, topics, resources shared, and outcomes for the post-conversation form
 - **Analytics:** line dashboard (see 4.6.9) and a link to the web analytics dashboard
 - **Feedback inbox:** read and delete anonymous feedback submissions
-- **Escalation records:** `!!` view only if the privacy policy allows; every view writes an audit log entry
+- **Live conversations (shift lead):** every open conversation with who it's assigned to; read one, and take it over (needs an open shift). Every read is audit-logged
+- **Conversation records:** finished conversations with the responder's form and the student's exit survey (kept indefinitely), plus the transcript while it's within the 30-day retention window. Every transcript read is audit-logged
 - **Audit log:** read-only list of sensitive actions
 
 ### 4.4 Tech Stack
@@ -188,10 +215,10 @@ The repo scaffold already pins the core stack. Additions are listed with their p
 - Database: PostgreSQL 18 (DigitalOcean Managed)
 - ORM / migrations: SQLAlchemy 2.1, Alembic
 - Password hashing: Argon2id via `pwdlib[argon2]`
-- Field encryption: `cryptography` (AES-GCM) for message bodies and escalation data
+- Field encryption: `cryptography` (AES-GCM) for message bodies and other student-written text
 - Rate limiting: small in-process limiter (`app/security/rate_limit.py`), no library. IPs stay in memory only; fine with a single instance (see 4.2)
 - Scheduled jobs (retention purge, auto-close): `??` DigitalOcean scheduled job component vs. an in-process scheduler (APScheduler)
-- SMS (only if chosen): `twilio` SDK
+- SMS (not at launch): `twilio` SDK if it's added later
 - Testing: pytest (+ httpx client, WebSocket test client)
 
 **Frontend**
@@ -273,7 +300,7 @@ Append-only record of sensitive actions.
 | ------ | ---- | ----- |
 | id | BIGINT | PK, identity |
 | actor_account_id | UUID | FK → Account.id; nullable for system actions |
-| action | VARCHAR(100) | e.g. `account.create`, `account.deactivate`, `escalation.view`, `feedback.delete` |
+| action | VARCHAR(100) | e.g. `account.create`, `account.deactivate`, `conversation.view_transcript`, `conversation.take_over`, `feedback.delete` |
 | target_type | VARCHAR(50) | |
 | target_id | UUID | Nullable |
 | metadata | JSONB | Never contains message content or contact info |
@@ -282,7 +309,7 @@ Append-only record of sensitive actions.
 #### 4.5.2 Messaging
 
 **Texter** 🔴
-The pseudonymous identity behind a conversation. Lets a returning SMS texter or a reconnecting browser land in the same open conversation. Never exposed to responders.
+The pseudonymous identity behind a conversation. Lets a reconnecting browser land in the same open conversation. Never exposed to responders. A new chat ("start a new one") gets a new token, so two conversations can't be linked to the same student.
 
 | Column | Type | Notes |
 | ------ | ---- | ----- |
@@ -309,10 +336,25 @@ One conversation between a texter and (at most) one responder. Metadata survives
 | assigned_at | TIMESTAMPTZ | Nullable |
 | first_response_at | TIMESTAMPTZ | Nullable; first responder message |
 | closed_at | TIMESTAMPTZ | Nullable |
-| closed_by | ENUM | `texter` \| `responder` \| `inactivity` \| `system` |
+| closed_by | ENUM | `texter` \| `responder` \| `inactivity` \| `closing_time` \| `system` |
 | opened_after_hours | BOOLEAN | Arrived while no one was on shift |
 | message_count | INTEGER | Denormalized; survives purge |
+| last_texter_message_at | TIMESTAMPTZ | Nullable; drives the inactivity check-in and close (only the student's messages count) |
+| checkin_sent_at | TIMESTAMPTZ | Nullable; set when the 60-minute check-in goes out, cleared when the student replies |
+| nickname_ciphertext | BYTEA | 🔴 Nullable; the optional pre-chat nickname, encrypted with the message key and deleted with the messages |
+| nickname_key_version | SMALLINT | Nullable |
+| has_used_before | BOOLEAN | Nullable; pre-chat "used this before?" |
 | messages_purged_at | TIMESTAMPTZ | Nullable; set by the retention job |
+
+The pre-chat "UNC student" answer isn't stored: a conversation can't start without "yes".
+
+**ConversationIntakeTopic** 🟡
+The topics the student picked before the chat. Many-to-many between conversations and topic options.
+
+| Column | Type | Notes |
+| ------ | ---- | ----- |
+| conversation_id | UUID | FK → Conversation.id; composite PK |
+| option_id | UUID | FK → ReportOption.id (kind = `topic`); composite PK |
 
 **Message** 🔴
 Individual messages. Bodies are encrypted at the application layer.
@@ -337,8 +379,12 @@ The post-conversation form.
 | id | UUID | PK |
 | conversation_id | UUID | FK → Conversation.id; unique |
 | account_id | UUID | FK → Account.id; the responder who filed it |
-| outcome_id | UUID | FK → ReportOption.id (kind = `outcome`) |
-| confidence | SMALLINT | CHECK 1–5 |
+| outcome_id | UUID | Nullable FK → ReportOption.id (kind = `outcome`) `!?` |
+| went_well | SMALLINT | CHECK 1–5; how the conversation went |
+| wellbeing | SMALLINT | CHECK 1–5; how the responder is feeling |
+| debrief_requested | BOOLEAN | "Request a debrief with the shift lead" |
+| notes_ciphertext | BYTEA | Nullable; notes for the shift lead, encrypted with the message key. Kept with the report |
+| notes_key_version | SMALLINT | Nullable |
 | submitted_at | TIMESTAMPTZ | |
 
 **ConversationReportTopic** 🟡
@@ -349,30 +395,35 @@ Many-to-many between reports and topics.
 | report_id | UUID | FK → ConversationReport.id; composite PK |
 | option_id | UUID | FK → ReportOption.id (kind = `topic`); composite PK |
 
+**ConversationReportResource** 🟡
+Many-to-many between reports and the resources shared. Same shape as ConversationReportTopic, with options of kind `resource`.
+
 **ReportOption** 🟡
 Coordinator-managed choices for the form. Options are retired (not deleted) so historical reports stay valid.
 
 | Column | Type | Notes |
 | ------ | ---- | ----- |
 | id | UUID | PK |
-| kind | ENUM | `topic` \| `outcome` |
-| label | VARCHAR(100) | e.g. "Academic stress", "Referred to a resource" |
+| kind | ENUM | `topic` \| `outcome` \| `resource` |
+| label | VARCHAR(100) | e.g. "Stress or anxiety", "988" |
 | display_order | INTEGER | |
 | is_active | BOOLEAN | |
 
-**Escalation** 🔴 `!!`
-Placeholder shaped around the P/PS requirements; final fields depend on the CAPS protocol and privacy policy.
+**ExitSurvey** 🟡
+The student's optional post-chat survey. Every answer is optional; skipping stores nothing. Kept indefinitely, coordinator-only.
 
 | Column | Type | Notes |
 | ------ | ---- | ----- |
 | id | UUID | PK |
-| conversation_id | UUID | FK → Conversation.id |
-| created_by_account_id | UUID | FK → Account.id |
-| status | ENUM | `open` \| `handed_off` \| `closed` `!!` |
-| protected_payload | BYTEA | Encrypted with a **separate** key from messages. For SMS, may hold the phone number; `!!` what goes here is a policy decision |
-| created_at / updated_at | TIMESTAMPTZ | |
+| conversation_id | UUID | FK → Conversation.id; unique |
+| helpfulness | SMALLINT | Nullable; CHECK 1–5. "How helpful was this conversation?" |
+| feeling | ENUM | Nullable; `better` \| `same` \| `worse` |
+| use_again | ENUM | Nullable; `yes` \| `no` \| `not_sure` |
+| comment_ciphertext | BYTEA | 🔴 Nullable; "Anything you'd like us to know?" (max 300 characters), encrypted with the message key |
+| comment_key_version | SMALLINT | Nullable |
+| submitted_at | TIMESTAMPTZ | |
 
-Escalated conversations are exempt from the normal retention purge until the escalation is closed `!!`.
+**Escalation** (removed `✅`). The Nov 16 spec has no escalation record: there's no CAPS hand-off and nothing identifying to protect. The table, routes, and `ESCALATION_KEYS` were removed.
 
 #### 4.5.3 Site Content
 
@@ -492,9 +543,10 @@ Account 1─* AuthSession
 Account 1─* Shift
 Account 1─* Conversation (assigned)
 Texter  1─* Conversation 1─* Message
-Conversation 1─0..1 ConversationReport *─* ReportOption (topics)
-ConversationReport *─1 ReportOption (outcome)
-Conversation 1─* Escalation
+Conversation *─* ReportOption (intake topics)
+Conversation 1─0..1 ConversationReport *─* ReportOption (topics, resources shared)
+ConversationReport *─0..1 ReportOption (outcome)
+Conversation 1─0..1 ExitSurvey
 Resource *─* ResourceTag
 FitGuideItem *─0..1 Resource
 ```
@@ -511,17 +563,18 @@ FitGuideItem *─0..1 Resource
 - Sign-in is rate-limited per email and per IP (IP held in memory only, never persisted)
 - CSRF: `SameSite=Strict` plus same-origin API. `!?` Add a double-submit token for state-changing routes as defense in depth
 - Role checks via FastAPI dependencies: `require_staff`, `require_on_shift`, `require_coordinator`
-- `??` MFA (TOTP) for coordinators. Recommended given escalation access; could be a stretch goal
+- `??` MFA (TOTP) for coordinators. Recommended given transcript access; could be a stretch goal
 
 Why server-side sessions instead of JWTs: the requirement that access ends when a shift ends (or an account is deactivated) needs instant revocation, which JWTs don't give without a denylist.
 
 #### 4.6.2 Texter Session (web chat)
 
-- When a student opens the chat, `POST /api/chat/sessions` creates a random 256-bit token. The backend stores only its hash (`Texter.identity_hash`) and returns the token
-- The token lives in `sessionStorage` `!?`, so closing the tab ends the texter's identity. This protects students on shared or borrowed devices. Tradeoff: a student who closes the tab can't come back to the same conversation
+- When a student submits the pre-chat form, the frontend calls `POST /api/chat/sessions` for a random 256-bit token (the backend stores only its hash, `Texter.identity_hash`), then `POST /api/chat/conversation` with the form answers. That opens the conversation right away, so the student waits in the queue (or gets the after-hours reply) before typing anything
+- Sending a message needs an open conversation. Once it closes, the token can only read the closing state and submit the exit survey; starting again means a new token and a new pre-chat form, so the two conversations can't be linked
+- The token lives in `sessionStorage` `!?`, so closing the tab ends the texter's identity. This protects students on shared or borrowed devices. Tradeoff: a student who closes the tab can't come back to the same conversation. Consistent with the Nov 16 spec ("only able to reach a student while they are actively in the chat")
 - The token authenticates the WebSocket and the REST fallback. It grants access to that texter's current conversation only
-- Before the first message, the chat shows a short notice: what Peer2Peer is and isn't, crisis numbers, and a link to the privacy policy `!!`
-- "End conversation" on the texter side closes the conversation and clears the token
+- The pre-chat screen shows what Peer2Peer is and isn't, crisis numbers, and a link to the privacy policy `!!` (content block `chat.pre-chat`)
+- "End conversation" on the texter side closes the conversation and revokes the token for messaging; the exit survey can still be filed with it. The frontend clears the token after the survey is submitted or skipped
 - Abuse controls: per-token and per-IP (in-memory) rate limits; `??` Cloudflare Turnstile on session creation if spam becomes a problem (it's cookieless, but adds a third party)
 
 #### 4.6.3 Messaging Pipeline & Channel Adapters
@@ -541,10 +594,10 @@ outbound (responder sends)
    → store Message → ChannelAdapter.send()  # web: push over texter WS; sms: Twilio REST
 ```
 
-- `ChannelAdapter` is a small Python protocol with `parse_inbound`, `send`, and `handle_status_callback`. `WebChatAdapter` ships first; `TwilioSmsAdapter` is added only if SMS is chosen
-- **SMS specifics (if chosen):**
+- `ChannelAdapter` is a small Python protocol with `parse_inbound`, `send`, and `handle_status_callback`. `WebChatAdapter` ships at launch `✅`; a `TwilioSmsAdapter` could be added later
+- **SMS specifics (only if SMS is added later; not at launch):**
   - Inbound webhook `POST /api/webhooks/twilio/sms` verifies `X-Twilio-Signature` and rejects anything unsigned
-  - The phone number is HMAC'd immediately. The raw number exists only in request memory and in the outbound send call. For outbound, the adapter needs the number, so `!!` either (a) store it encrypted in a separate `SmsContact` table readable only by the adapter, or (b) use Twilio Conversations so Twilio holds the mapping. This is the core SMS privacy decision
+  - The phone number is HMAC'd immediately. The raw number exists only in request memory and in the outbound send call. For outbound, the adapter needs the number, so (decide if SMS is added) either (a) store it encrypted in a separate `SmsContact` table readable only by the adapter, or (b) use Twilio Conversations so Twilio holds the mapping. This is the core SMS privacy decision
   - Idempotency on `provider_message_id` (Twilio retries webhooks)
   - STOP/HELP keywords handled by Twilio Advanced Opt-Out
   - Twilio's own message log retention: `!?` set to the shortest Twilio allows, and document it in the privacy policy
@@ -564,7 +617,9 @@ outbound (responder sends)
 - `next_open_at` is computed from `WeeklyHours` + `HoursException` in `America/New_York`
 - A shift whose heartbeat stops for 5 minutes is closed with `heartbeat_lost`, and its active conversations go back to the queue
 - **After-hours / no-responder auto-reply:** when a message opens a conversation and `is_online` is false, the system replies once with the next open time and crisis resources. The conversation is created with `opened_after_hours = true`
-- `!!` What happens to after-hours conversations: stay queued until the next shift, or auto-close with the auto-reply. Recommendation: auto-close. A student who wrote at 3am shouldn't get a reply 10 hours later with no context, and a queued message from someone in distress would sit for hours with no one watching
+- After-hours conversations auto-close with the auto-reply `✅` (`after_hours_behavior = close`)
+- **Closing time `✅`:** a job closes every queued or active conversation once the current posted open window has ended (`closed_by = closing_time`), so nothing carries over to the next day. With no posted hours, nothing closes this way
+- **Inactivity `✅`:** a job sends the check-in (content block `chat.inactivity-checkin`) once a conversation's last student message is older than `conversation_checkin_minutes` (60), and closes it (`closed_by = inactivity`) after `conversation_inactive_minutes` (90). A student reply clears `checkin_sent_at`. Responder messages don't reset either timer
 
 #### 4.6.6 Conversation Assignment
 
@@ -573,6 +628,8 @@ outbound (responder sends)
 - When a shift starts, queued conversations are assigned in `opened_at` order
 - Assignment runs in a transaction with `SELECT … FOR UPDATE SKIP LOCKED` on queued conversations, so it stays correct once there are multiple responders
 - `??` Per-responder cap on concurrent conversations (setting, default 3)
+- Shift changes: ending a shift requeues the responder's active conversations, so they carry over to whoever is on shift `✅`
+- **Shift lead takeover `✅`:** a coordinator with an open shift can take over any open conversation. It is reassigned to them; the previous responder's view drops it, and the student sees no change (no names are ever shown). Takeovers are audit-logged
 
 #### 4.6.7 Privacy, Encryption & Retention
 
@@ -580,14 +637,14 @@ outbound (responder sends)
 
 **Encryption at rest**
 - DigitalOcean Managed Postgres encrypts disks
-- On top of that, message bodies are encrypted in the application with AES-GCM using `MESSAGE_KEY` (env var, 256-bit). Escalation payloads use a separate `ESCALATION_KEY`
+- On top of that, message bodies, nicknames, report notes, and survey comments are encrypted in the application with AES-GCM using `MESSAGE_KEY` (env var, 256-bit)
 - `key_version` on each row allows rotation without re-encrypting everything at once
 - This means a leaked database backup doesn't expose message content, and deleting a key crypto-shreds everything encrypted with it
 
-**Retention** `!!` (period set by the privacy policy)
-- A daily job:
-  1. deletes `Message` rows for conversations closed more than N days ago (except open escalations)
-  2. sets `Conversation.texter_id = NULL` and `messages_purged_at = now()`
+**Retention** `✅` 30 days for transcripts (setting `message_retention_days`); reports and exit surveys are kept indefinitely; `!!` feedback still pending the privacy policy
+- A job (every minute, in batches):
+  1. deletes `Message` rows for conversations closed more than 30 days ago
+  2. sets `Conversation.texter_id = NULL`, clears the nickname, and sets `messages_purged_at = now()`
   3. deletes orphaned `Texter` rows
   4. deletes expired `AuthSession` rows
 - Conversation metadata and reports stay, so analytics keep working after content is gone
@@ -598,9 +655,10 @@ outbound (responder sends)
 - Error tracking (if added) scrubs request bodies and headers
 - A `pytest` check fails if any log record during the test suite contains a message body
 
-**Escalation access** `!!`
-- Coordinator-only route; every read writes an `AuditLog` entry with the actor and escalation ID
-- Protected payload decrypted only in that route
+**Leadership access** `✅`
+- Finished transcripts are separate from live ones: responders only ever see their own open conversations and closed ones awaiting a form. Finished transcripts are reachable only through coordinator routes
+- Every transcript or live-conversation read writes an `AuditLog` entry with the actor and conversation ID
+- Nothing a coordinator sees links two conversations to the same student. Coordinator DTOs follow the same no-identifier rule as portal DTOs
 
 #### 4.6.8 Content Management
 
@@ -616,7 +674,9 @@ outbound (responder sends)
 - Median and p90 time to first response (`first_response_at - opened_at`)
 - Median conversation length (`closed_at - opened_at`) and message count
 - After-hours attempts (demand outside open hours, useful for justifying more hours)
-- Topic and outcome distributions, confidence averages, from `ConversationReport`
+- Topic, resources-shared, and outcome distributions, average "how it went" and responder wellbeing, and debrief requests, from `ConversationReport`
+- Exit-survey results: response count, average helpfulness, better/same/worse, would use again
+- Closures by reason (texter, responder, inactivity, closing time)
 - Queries are plain SQL aggregates. `??` Add a materialized daily rollup if they get slow (unlikely at expected volume)
 - Small-number suppression `!?`: hide any breakdown bucket with fewer than 5 conversations in a period, so rare topics in a small window can't point to a specific conversation
 - CSV export of aggregates for grant reports
@@ -626,6 +686,7 @@ outbound (responder sends)
 - The public layout posts a page view to `POST /api/pageviews` for an allowlisted set of paths (`/`, `/about`, `/contact`, `/faq`, `/resources`). `/text-us`, the chat window, `/portal/*`, and `/dev/*` never send anything, and the backend rejects any other path. Browsers with Global Privacy Control or Do Not Track send nothing
 - Each row stores the path, the referring site's hostname (first view of a page load only), the time to the second, and a visitor hash. No cookies, IPs, or user agents are stored
 - Visitor hash: HMAC of IP and user agent under a random salt kept only in backend memory and replaced at local midnight. It can't be reversed or linked across days, so visitors are counted once per day
+- `!?` Peer2Peer asked for return visitors. A cookieless design can't tell a returning visitor from a new one across days, so this isn't reported. Unique visitors (per day), sources, and time on site are. Confirm this tradeoff
 - A visit is one visitor's views with gaps under 30 minutes; time on site is the average visit length, with one-page visits counted as zero
 - The coordinator analytics page shows page views, visitors, visits, time on site, daily page views, top pages, and sources. Sources with fewer than 5 visitors are hidden, as in line analytics
 - Raw page views are deleted after 90 days by the retention job
@@ -653,8 +714,9 @@ Grouped by audience. Create and Update DTOs share fields unless noted; Update DT
 **Texter (web chat)**
 
 - **ChatSessionDTO**: `token: str`, `conversation_id: uuid | null`
+- **ChatTopicDTO**: `id`, `label` (active topic options, for the pre-chat form)
 - **ChatMessageDTO**: `id`, `sender: "texter" | "responder" | "system"`, `body`, `created_at`
-- **ChatConversationDTO**: `id`, `status`, `messages: List[ChatMessageDTO]`
+- **ChatConversationDTO**: `id`, `status`, `closed_by | null`, `survey_submitted: bool`, `messages: List[ChatMessageDTO]`
 
 Note: `ChatMessageDTO` never includes the responder's name.
 
@@ -662,25 +724,29 @@ Note: `ChatMessageDTO` never includes the responder's name.
 
 - **MeDTO**: `id`, `email`, `display_name`, `role`, `must_change_password`, `shift: ShiftDTO | null`
 - **ShiftDTO**: `id`, `started_at`
-- **InboxItemDTO**: `conversation_id`, `label: str` ("Texter 14"), `channel`, `status`, `opened_at`, `last_message_at`, `unread_count`, `needs_report: bool`
+- **InboxItemDTO**: `conversation_id`, `label: str` ("Texter 14", or "Sam · Texter 14"), `channel`, `status`, `opened_at`, `last_message_at`, `unread_count`, `needs_report: bool`
 - **PortalMessageDTO**: `id`, `sender`, `body`, `created_at`, `delivery_status | null`
-- **PortalConversationDTO**: `conversation_id`, `label`, `channel`, `status`, `opened_at`, `closed_at | null`, `messages: List[PortalMessageDTO]`
-- **ReportOptionsDTO**: `topics: List[{id, label}]`, `outcomes: List[{id, label}]`
+- **PortalConversationDTO**: `conversation_id`, `label`, `nickname | null`, `intake_topics: List[str]`, `has_used_before: bool | null`, `channel`, `status`, `opened_at`, `closed_at | null`, `messages: List[PortalMessageDTO]`
+- **ReportOptionsDTO**: `topics: List[{id, label}]`, `resources: List[{id, label}]`, `outcomes: List[{id, label}]`
 
 **Coordinator**
 
 - **AccountDTO**: `id`, `email`, `display_name`, `role`, `is_active`, `last_login_at`, `on_shift: bool`
-- **LineAnalyticsDTO**: `range: {start, end}`, `conversations_total`, `by_channel: dict`, `first_response_seconds: {median, p90}`, `duration_seconds: {median}`, `after_hours_attempts`, `topics: List[{label, count}]`, `outcomes: List[{label, count}]`, `confidence_avg`, `series: List[{date, conversations}]`
+- **LineAnalyticsDTO**: `range: {start, end}`, `conversations_total`, `by_channel: dict`, `first_response_seconds: {median, p90}`, `duration_seconds: {median}`, `after_hours_attempts`, `closed_by: List[{label, count}]`, `topics`, `resources`, `outcomes: List[{label, count}]`, `went_well_avg`, `wellbeing_avg`, `debrief_requests`, `survey: {responses, helpfulness_avg, feeling, use_again}`, `series: List[{date, conversations}]`
+- **LiveConversationDTO**: `conversation_id`, `label`, `status`, `assigned_to: str | null` (staff display name), `opened_at`, `last_message_at`
+- **ConversationRecordSummaryDTO**: `conversation_id`, `label`, `opened_at`, `closed_at`, `closed_by`, `message_count`, `responder: str | null`, `has_report`, `has_survey`, `debrief_requested`, `transcript_available`
+- **ConversationRecordDTO**: the summary plus `intake_topics`, `has_used_before`, `report: {topics, resources, outcome, went_well, wellbeing, debrief_requested, notes, submitted_at} | null`, `survey: {helpfulness, feeling, use_again, comment, submitted_at} | null`, `messages: List[PortalMessageDTO] | null` (null once purged)
 - **FeedbackDTO**: `id`, `body`, `created_on: date`, `read: bool`
 - **AuditLogDTO**: `id`, `actor_display_name | null`, `action`, `target_type`, `target_id`, `created_at`
-- **EscalationDTO** `!!`: shape pending protocol
 
 **Input**
 
 - **SignInDTO**: `email`, `password`
 - **ChangePasswordDTO**: `current_password`, `new_password`
 - **SendMessageDTO**: `body: str` (1–2,000 chars)
-- **SubmitReportDTO**: `topic_ids: List[uuid]` (≥ 1), `outcome_id: uuid`, `confidence: int` (1–5)
+- **StartConversationDTO**: `is_unc_student: true` (must be true), `topic_ids: List[uuid]`, `nickname: str | null` (≤ 40), `has_used_before: bool | null`
+- **ExitSurveyInputDTO**: `helpfulness: int | null` (1–5), `feeling: "better" | "same" | "worse" | null`, `use_again: "yes" | "no" | "not_sure" | null`, `comment: str | null` (≤ 300)
+- **SubmitReportDTO**: `topic_ids: List[uuid]` (≥ 1), `resource_ids: List[uuid]`, `outcome_id: uuid | null`, `went_well: int` (1–5), `wellbeing: int` (1–5), `debrief_requested: bool`, `notes: str | null` (≤ 1,000)
 - **CreateAccountDTO**: `email`, `display_name`, `role`. The server generates a temporary password `!?` or sends an invite link (needs an email provider, see open questions)
 - **UpdateAccountDTO**: `display_name?`, `role?`, `is_active?`
 - **UpdateHoursDTO**: `weekly: List[{day_of_week, opens_at, closes_at}]` (replaces the full schedule)
@@ -715,20 +781,20 @@ Note: `ChatMessageDTO` never includes the responder's name.
 
 | Method | Route | Input | Output | Notes |
 | ------ | ----- | ----- | ------ | ----- |
+| GET | /api/chat/topics | None | List[ChatTopicDTO] | No token; for the pre-chat form |
 | POST | /api/chat/sessions | None | ChatSessionDTO | Rate-limited; `??` Turnstile |
+| POST | /api/chat/conversation | StartConversationDTO | ChatConversationDTO | Opens the conversation (queue, assignment, after-hours reply); 409 if one is open or the token already had one |
 | GET | /api/chat/conversation | Query: after | ChatConversationDTO | Current conversation; reconnect catch-up |
-| POST | /api/chat/messages | SendMessageDTO | ChatMessageDTO | REST fallback; WS is primary |
-| POST | /api/chat/conversation/end | None | 204 | Closes conversation, invalidates token |
+| POST | /api/chat/messages | SendMessageDTO | ChatMessageDTO | REST fallback; WS is primary. 409 without an open conversation |
+| POST | /api/chat/conversation/end | None | 204 | Closes conversation, revokes the token for messaging |
+| POST | /api/chat/survey | ExitSurveyInputDTO | 204 | Closed conversation only, once; works with a revoked token |
 | WS | /ws/chat | Token in first frame | events | See 4.6.4 |
 
 Token is sent as `Authorization: Bearer <token>` (REST) or the first WebSocket frame, never in a URL, so it can't end up in logs.
 
 #### 4.7.4 Channel Webhooks
 
-| Method | Route | Input | Output | Notes |
-| ------ | ----- | ----- | ------ | ----- |
-| POST | /api/webhooks/twilio/sms | Twilio form payload | TwiML (empty) | Signature-verified; only if SMS is chosen |
-| POST | /api/webhooks/twilio/status | Twilio form payload | 204 | Delivery status updates |
+None at launch (web chat only). If SMS is added later: `POST /api/webhooks/twilio/sms` (signature-verified) and `POST /api/webhooks/twilio/status`.
 
 #### 4.7.5 Portal Routes (staff session)
 
@@ -739,7 +805,7 @@ Token is sent as `Authorization: Bearer <token>` (REST) or the first WebSocket f
 | GET | /api/auth/me | None | MeDTO | |
 | POST | /api/auth/password | ChangePasswordDTO | 204 | Revokes other sessions |
 | POST | /api/portal/shift/start | None | ShiftDTO | Triggers assignment of queued conversations |
-| POST | /api/portal/shift/end | None | 204 | Requeues active conversations `!?` |
+| POST | /api/portal/shift/end | None | 204 | Requeues active conversations; 409 `reports_pending` while a form is unfiled (`report_required`) |
 | GET | /api/portal/inbox | None | List[InboxItemDTO] | On shift only |
 | GET | /api/portal/conversations/:id | Query: after | PortalConversationDTO | Assigned responder only |
 | POST | /api/portal/conversations/:id/messages | SendMessageDTO | PortalMessageDTO | |
@@ -747,7 +813,7 @@ Token is sent as `Authorization: Bearer <token>` (REST) or the first WebSocket f
 | POST | /api/portal/conversations/:id/read | None | 204 | Clears unread |
 | GET | /api/portal/report-options | None | ReportOptionsDTO | Active options only |
 | POST | /api/portal/conversations/:id/report | SubmitReportDTO | 201 | Once per conversation |
-| POST | /api/portal/conversations/:id/escalate | `!!` | `!!` | Creates Escalation; shape pending protocol |
+| POST | /api/portal/conversations/:id/take-over | None | 204 | Coordinator on shift only; reassigns an open conversation to them; audit-logged |
 | GET | /api/portal/guide | None | ContentBlockDTO | Escalation protocol + resource guide (`portal.guide` block) |
 | WS | /ws/portal | Session cookie | events | See 4.6.4 |
 
@@ -784,7 +850,7 @@ No DELETE: accounts are deactivated so reports keep their author.
 | GET / POST / PATCH | /api/admin/report-options[/:id] | ReportOptionInputDTO | ReportOptionDTO (retire via `is_active`) |
 | PUT | /api/admin/:collection/reorder | ReorderDTO | List[…] |
 
-**Analytics, feedback, audit, escalation**
+**Analytics, feedback, audit, conversations**
 
 | Method | Route | Input | Output | Notes |
 | ------ | ----- | ----- | ------ | ----- |
@@ -794,7 +860,10 @@ No DELETE: accounts are deactivated so reports keep their author.
 | PATCH | /api/admin/feedback/:id | `{ read: bool }` | FeedbackDTO | |
 | DELETE | /api/admin/feedback/:id | None | 204 | |
 | GET | /api/admin/audit-log | Query: action, actor, page | Paginated List[AuditLogDTO] | |
-| GET | /api/admin/escalations[/:id] | None | EscalationDTO | `!!`; every read logged |
+| GET | /api/admin/live-conversations | None | List[LiveConversationDTO] | Open conversations, all responders |
+| GET | /api/admin/live-conversations/:id | None | PortalConversationDTO | Every read logged |
+| GET | /api/admin/conversation-records | Query: page | Paginated List[ConversationRecordSummaryDTO] | Closed conversations, newest first |
+| GET | /api/admin/conversation-records/:id | None | ConversationRecordDTO | Transcript reads logged |
 
 ### 4.8 Frontend Structure
 
@@ -806,13 +875,13 @@ src/app/
     resources/page.tsx
     about/page.tsx
     contact/page.tsx
-    text-us/page.tsx         Chat window (web) or SMS instructions
+    text-us/page.tsx         Pre-chat form, chat window, closing screen + exit survey
   portal/
     sign-in/page.tsx
     page.tsx                 Inbox + conversation (split view on desktop, stacked on mobile)
     guide/page.tsx
     admin/                   Coordinator only
-      accounts/ content/ hours/ resources/ faqs/ analytics/ feedback/ audit/
+      accounts/ content/ hours/ resources/ faqs/ analytics/ feedback/ audit/ live/ records/
   api/revalidate/route.ts    On-demand revalidation hook
 src/components/
   layout/ (Header, Footer with CrisisResources, StatusBanner)
@@ -832,14 +901,13 @@ src/lib/
 
 | Threat | Mitigation |
 | ------ | ---------- |
-| Responder learns texter identity | No identifiers in portal DTOs (tested); per-conversation labels; phone numbers HMAC'd |
+| Responder learns texter identity | No identifiers in portal or coordinator DTOs (tested); per-conversation labels; new token per conversation |
 | Former responder retains access | Server-side sessions; deactivation and shift end revoke immediately |
-| Stolen DB backup | App-level encryption of message bodies and escalation data; keys only in env |
+| Stolen DB backup | App-level encryption of message bodies, nicknames, report notes, and survey comments; keys only in env |
 | Shared-device exposure (student) | Texter token in `sessionStorage`; "End conversation" clears it; no-store caching |
 | XSS via content or messages | React escaping; Markdown without raw HTML; strict CSP |
 | CSRF on portal | `SameSite=Strict` cookies, same-origin API, `!?` double-submit token |
 | Spam / flooding the line | Rate limits on session creation, messages, feedback; `??` Turnstile |
-| Forged SMS webhooks | Twilio signature verification |
 | IDOR on conversations | Scoped queries by assigned responder; 404 on mismatch |
 | Brute-force sign-in | Rate limits + Argon2id; `??` coordinator MFA |
 | Sensitive data in logs | No access logs with IPs; log-scrubbing test |
@@ -852,14 +920,14 @@ Security headers on every response: `Strict-Transport-Security`, `Content-Securi
 - **Anonymity tests:** a parametrized test walks every portal and texter response model and fails if it contains fields like `texter_id`, `identity_hash`, `phone`, or `ip`; a logging test fails if message bodies appear in logs
 - **WebSocket tests:** FastAPI test client for message round-trip, reconnect catch-up, and shift-end disconnect
 - **Frontend (Vitest + Testing Library):** components, filters, countdown, chat reducer
-- **End-to-end (`??` Playwright):** student sends a message → responder receives it → reply → end → report submitted
+- **End-to-end (`??` Playwright):** pre-chat form → student sends a message → responder receives it → reply → end → exit survey and report submitted
 - **Accessibility:** `axe` checks in component tests; Lighthouse CI on public pages
 - CI (already in repo): lint, typecheck, tests, `alembic check`
 
 ### 4.11 Deployment & Operations
 
 - **Environments:** local (dev container), `??` staging (a second, smaller App Platform app for Peer2Peer to review), production
-- **Secrets** (App Platform env vars): `DATABASE_URL`, `MESSAGE_KEY`, `ESCALATION_KEY`, `IDENTITY_HMAC_KEY`, `REVALIDATE_SECRET`, Twilio credentials (if SMS)
+- **Secrets** (App Platform env vars): `DATABASE_URL`, `MESSAGE_KEY`, `IDENTITY_HMAC_KEY`, `REVALIDATE_SECRET`
 - **Migrations** run as a pre-deploy job
 - **Backups:** managed daily + 7-day PITR. Note: backups contain encrypted message bodies, which expire with the retention window plus 7 days
 - **Monitoring:** App Platform health checks on `/api/health`; `??` uptime alert (free tier of an uptime service) to the Peer2Peer email, since a silent outage during a shift is the worst failure mode
@@ -877,18 +945,19 @@ Development is complete by the end of Fall 2026. Spring 2027 is for testing, the
 | ----- | ----- | ------ |
 | 1a: Foundation | Repo, CI, dev container (done); accounts, sessions, and roles; content tables and coordinator CRUD API; deploy pipeline to DigitalOcean (production + `??` staging); visual design tokens (logo colors, contrast-checked) | Oct 1 – Oct 18 |
 | 1b: Public site | All public pages; coordinator content editing UI; crisis footer; status banner (hours-based until 1c); launch countdown; web analytics; feedback form | Oct 19 – Nov 8 |
-| 1c: Line & portal | Web chat adapter; messaging pipeline and WebSockets; shifts, heartbeats, and live status; assignment; after-hours auto-reply; post-conversation form; guide panel; line analytics dashboard; retention job; escalation scaffolding (model, button, audit logging) | Nov 9 – Dec 6 (includes Thanksgiving break) |
+| 1c: Line & portal | Web chat adapter; messaging pipeline and WebSockets; shifts, heartbeats, and live status; assignment; after-hours auto-reply; post-conversation form; guide panel; line analytics dashboard; retention job; Nov 16 chat spec (pre-chat form, exit survey, shift lead takeover, leadership records) | Nov 9 – Dec 6 (includes Thanksgiving break) |
 | Dev complete | Feature freeze. Everything in scope runs end to end on staging, with placeholder values wherever a Peer2Peer policy decision is still open | Dec 7 (last day of classes) |
 
 - The public site can go live with the countdown once 1b ships and Peer2Peer's final copy is in `!?` (depends on the P/PS open decision about launching the site before the line)
-- Policy-dependent pieces (retention period, escalation behavior, anonymity/safety FAQ copy) are built as settings, placeholders, or drafts in Fall, so Spring only has to fill in values, not write new features
+- Policy-dependent pieces (retention period, anonymity/safety FAQ copy) are built as settings, placeholders, or drafts in Fall, so Spring only has to fill in values, not write new features
+- The Nov 16 chat spec (pre-chat form, exit survey, new report fields, inactivity check-in, closing-time close, shift lead takeover, leadership records) lands in 1c, replacing the escalation scaffolding
 
 ### 5.2 Spring 2027: Testing & Launch
 
 | Phase | Scope | Target |
 | ----- | ----- | ------ |
-| 2a: Integration & testing | Apply the final privacy policy and CAPS escalation protocol; end-to-end tests; accessibility audit (WCAG 2.1 AA); security review; load test of the chat path; responder dry runs on staging during training | Jan 12 – Feb 7 |
-| 2b: Soft launch | Trial with a small group (e.g. partner mental health organizations); fix issues; confirm real costs; decide whether to add SMS | Feb 8 – Mar 21 (includes spring break) |
+| 2a: Integration & testing | Apply the final privacy policy; end-to-end tests; accessibility audit (WCAG 2.1 AA); security review; load test of the chat path; responder dry runs on staging during training | Jan 12 – Feb 7 |
+| 2b: Soft launch | Trial with a small group (e.g. partner mental health organizations); fix issues; confirm real costs | Feb 8 – Mar 21 (includes spring break) |
 | 2c: Launch prep | Final fixes and copy; coordinator training on content editing and analytics; handoff docs and runbook | Mar 22 – Apr 4 |
 | Launch | Open to all UNC students | `!?` Early–mid April 2027, leaving several weeks of real usage with CSSG support before the semester ends |
 
@@ -899,10 +968,10 @@ These are the dates by which a Peer2Peer decision has to land to keep the schedu
 | Needed by | Decision | Why |
 | --------- | -------- | --- |
 | Oct 18 | Domain (#7) | Production deploy and HTTPS |
-| Nov 8 | SMS or in-website chat (#1) | 1c builds the chosen channel adapter. If SMS, Twilio A2P registration takes weeks and must start now |
-| Nov 8 | After-hours behavior (#5) | Built in 1c |
-| Nov 8 | Final site copy | Public site goes live with the countdown |
-| Jan 12 | Privacy policy and retention (#2), escalation protocol (#3), open hours (#6) | 2a applies them before anyone outside CSSG uses the line |
+| ~~Nov 8~~ | ~~SMS or in-website chat (#1)~~ | `✅` Web chat (Nov 16 spec) |
+| ~~Nov 8~~ | ~~After-hours behavior (#5)~~ | `✅` Auto-close (Nov 16 spec) |
+| Nov 8 | Final site copy | Public site goes live with the countdown. Peer2Peer is writing it; the prototype's wording is a placeholder |
+| Jan 12 | Feedback retention (#2), open hours (#6) | 2a applies them before anyone outside CSSG uses the line |
 | Feb 7 | Soft launch group confirmed | 2b starts |
 | Mar 21 | Post-launch maintenance owner (#8) | Handoff docs in 2c are written for that person |
 
@@ -910,17 +979,17 @@ These are the dates by which a Peer2Peer decision has to land to keep the schedu
 
 | # | Question | Marker | Owner | Blocks |
 | - | -------- | ------ | ----- | ------ |
-| 1 | SMS or in-website chat | `!!` | Peer2Peer | Channel adapter, Text Us page, 4.6.3 |
-| 2 | Retention period for messages, feedback, and escalations | `!!` | Peer2Peer (privacy policy) | 4.6.7, FAQ copy |
-| 3 | Escalation protocol: what is stored, who is contacted, how hand-off works | `!!` | Peer2Peer + CAPS | Escalation model and routes |
-| 4 | SMS only: store encrypted phone numbers ourselves, or let Twilio Conversations hold them | `!!` | Peer2Peer + CSSG | 4.6.3 |
-| 5 | After-hours messages: auto-close vs. queue until next shift | `!!` | Peer2Peer | 4.6.5 |
-| 6 | Open hours | `!!` | Peer2Peer | Hours seed data |
+| 1 | SMS or in-website chat | `✅` Web chat (Nov 16 spec). SMS could be a later adapter | Peer2Peer | — |
+| 2 | Retention period for messages, feedback, and escalations | `✅` Transcripts 30 days; reports and exit surveys indefinitely; no escalation records. `!!` Contact-page feedback (placeholder 365 days) | Peer2Peer (privacy policy) | Feedback retention, FAQ copy |
+| 3 | Escalation protocol: what is stored, who is contacted, how hand-off works | `✅` No CAPS pipeline and nothing stored. Escalating = suggesting resources; the on-call shift lead can take over a chat | Peer2Peer | — |
+| 4 | SMS only: store encrypted phone numbers ourselves, or let Twilio Conversations hold them | `✅` Moot (web chat) | — | — |
+| 5 | After-hours messages: auto-close vs. queue until next shift | `✅` Auto-close; every conversation also closes at closing time | Peer2Peer | — |
+| 6 | Open hours | `!!` Not final; the line likely closes around 1:00 am (past-midnight windows are supported) | Peer2Peer | Hours data |
 | 7 | Domain: existing or new .org | `!!` | Peer2Peer | Deploy |
 | 8 | Who maintains the platform after Spring 2027 | `!!` | Peer2Peer + CSSG | Handoff docs |
-| 9 | Idle timeout (30 min) and inactive-conversation auto-close (30 min) | `!?` | Peer2Peer | Settings defaults |
-| 10 | Post-conversation form required before next conversation | `!?` | Peer2Peer | Portal UX |
-| 11 | Texter token in `sessionStorage` (closing tab ends conversation) | `!?` | Peer2Peer | 4.6.2 |
+| 9 | Idle timeout (30 min) and inactive-conversation auto-close | `✅` Conversations: check-in at 60 min without a student message, close at 90. `!?` Staff idle sign-out (30 min) still unconfirmed | Peer2Peer | Settings defaults |
+| 10 | Post-conversation form required before next conversation | `✅` Required before ending the shift, not before the next conversation | Peer2Peer | — |
+| 11 | Texter token in `sessionStorage` (closing tab ends conversation) | `!?` Consistent with the Nov 16 spec | Peer2Peer | 4.6.2 |
 | 12 | Account creation: temp password vs. email invite (needs an email provider) | `!?` | CSSG | 4.7.6 |
 | 13 | Small-number suppression threshold for analytics (5) | `!?` | Peer2Peer | 4.6.9 |
 | 14 | Website analytics tool: decided in-house (over Plausible or Umami) | `!?` | CSSG | 4.6.9, budget |
@@ -929,11 +998,14 @@ These are the dates by which a Peer2Peer decision has to land to keep the schedu
 | 17 | Coordinator MFA at launch or stretch | `??` | CSSG | 4.6.1 |
 | 18 | Turnstile on chat session creation | `??` | CSSG | 4.6.2 |
 | 19 | Staging environment (extra ~$20/month) | `??` | CSSG + Peer2Peer | 4.11 |
+| 20 | Report "Outcome" field: in the first spec, absent from Nov 16. Kept optional | `!?` | Peer2Peer | 4.3.2 |
+| 21 | "Online" banner from on-shift status rather than posted hours | `!?` | Peer2Peer | 4.6.5 |
+| 22 | Return visitors aren't measurable without cookies; report daily unique visitors instead | `!?` | Peer2Peer | 4.6.9 |
+| 23 | "What Is Peer Support?" on Home or About | `!!` | Peer2Peer | Home, About |
 
 ## 7. Stretch Goals
 
-- Post-chat survey for students (one or two optional questions after the conversation ends)
-- Multiple concurrent responders with a shared queue view and transfers between responders
+- Multiple concurrent responders with a shared queue view and transfers between responders (shift lead takeover is in scope)
 - Second messaging channel (e.g. SMS after launching with web chat); the adapter design makes this incremental
 - Coordinator MFA (if not in launch scope)
 - Site-wide search across FAQs, resources, and content blocks

@@ -15,23 +15,32 @@ export type ChatMessage = ChatMessageDTO & { status?: "pending" | "failed" };
 export type ChatPhase = "notice" | "connecting" | "active" | "ended";
 
 /** Matches the backend's `ClosedBy`. */
-export type ClosedBy = "texter" | "responder" | "inactivity" | "system";
+export type ClosedBy =
+  "texter" | "responder" | "inactivity" | "closing_time" | "system";
 
 export type ChatState = {
   phase: ChatPhase;
   messages: ChatMessage[];
   error: string | null;
+  /** Whether a peer responder has joined; until then the student sees the waiting screen. */
+  assigned: boolean;
+  /** Why the conversation ended, for the closing screen. */
+  closedBy: ClosedBy | null;
+  /** The exit survey was submitted or skipped (or was already filed). */
+  surveyDone: boolean;
 };
 
 export type ChatAction =
   | { type: "started" }
-  | { type: "connected" }
+  | { type: "connected"; assigned?: boolean }
+  | { type: "assigned" }
   | { type: "messageReceived"; message: ChatMessageDTO }
   | { type: "messageSent"; tempId: string; body: string; createdAt: string }
   | { type: "messageConfirmed"; tempId: string; message: ChatMessageDTO }
   | { type: "messageFailed"; tempId: string }
   | { type: "messageRetried"; tempId: string }
-  | { type: "conversationClosed"; by: ClosedBy }
+  | { type: "conversationClosed"; by: ClosedBy; surveyDone?: boolean }
+  | { type: "surveyFinished" }
   | { type: "reset" };
 
 export const MAX_MESSAGE_LENGTH = 2_000;
@@ -40,6 +49,9 @@ export const initialChatState: ChatState = {
   phase: "notice",
   messages: [],
   error: null,
+  assigned: false,
+  closedBy: null,
+  surveyDone: false,
 };
 
 function setStatus(
@@ -57,7 +69,9 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return { ...state, phase: "connecting", error: null };
     case "connected":
       if (state.phase !== "connecting") return state;
-      return { ...state, phase: "active" };
+      return { ...state, phase: "active", assigned: action.assigned ?? true };
+    case "assigned":
+      return { ...state, assigned: true };
     case "messageReceived":
       if (state.messages.some((m) => m.id === action.message.id)) return state;
       return { ...state, messages: [...state.messages, action.message] };
@@ -110,8 +124,12 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         ...state,
         phase: "ended",
         error: null,
+        closedBy: action.by,
+        surveyDone: action.surveyDone ?? false,
         messages: action.by === "texter" ? [] : state.messages,
       };
+    case "surveyFinished":
+      return { ...state, surveyDone: true };
     case "reset":
       return initialChatState;
   }

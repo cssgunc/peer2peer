@@ -50,7 +50,8 @@ function CrisisResourceList({ resources }: { resources: CrisisResource[] }) {
               <p className="text-sm font-medium">{resource.name}</p>
               {phone && (
                 <a
-                  href={`tel:${phone.replace(/[^\d+]/g, "")}`}
+                  // Text-only lines (like Crisis Text Line) open the messages app.
+                  href={`${/text/i.test(resource.name) ? "sms" : "tel"}:${phone.replace(/[^\d+]/g, "")}`}
                   className={linkClassName}
                 >
                   {phone}

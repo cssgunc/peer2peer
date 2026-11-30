@@ -9,10 +9,12 @@ from starlette.concurrency import run_in_threadpool
 
 from app.database import SessionLocal
 from app.jobs import (
+    close_at_closing_time,
     close_idle_sessions,
     close_inactive_conversations,
     close_lost_shifts,
     purge_expired_content,
+    send_inactivity_checkins,
 )
 
 logger = logging.getLogger("app.jobs")
@@ -21,7 +23,9 @@ JOB_INTERVAL_SECONDS = 60
 JOBS = (
     close_idle_sessions,
     close_lost_shifts,
+    close_at_closing_time,
     close_inactive_conversations,
+    send_inactivity_checkins,
     purge_expired_content,
 )
 

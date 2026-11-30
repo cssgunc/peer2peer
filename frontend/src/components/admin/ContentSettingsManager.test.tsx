@@ -189,7 +189,9 @@ describe("ContentSettingsManager", () => {
       "number",
     );
     expect(
-      screen.getByLabelText("Require a post-conversation report"),
+      screen.getByLabelText(
+        "Require every post-conversation form before ending a shift",
+      ),
     ).toHaveAttribute("role", "switch");
     expect(screen.getByLabelText("WEB")).toHaveAttribute("role", "checkbox");
     expect(screen.getByLabelText("SMS")).toHaveAttribute("role", "checkbox");
@@ -207,7 +209,7 @@ describe("ContentSettingsManager", () => {
       screen.getAllByText(
         "This value is a placeholder until Peer2Peer decides.",
       ),
-    ).toHaveLength(3);
+    ).toHaveLength(1);
   });
 
   it("saves only the selected setting and shows a 422 inline", async () => {

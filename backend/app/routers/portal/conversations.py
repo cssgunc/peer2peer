@@ -16,14 +16,16 @@ from app.events import (
     publish_after_commit,
     texter_topic,
 )
-from app.models import Account, ClosedBy, ConversationStatus, Message
+from app.models import Account, AccountRole, ClosedBy, Conversation, ConversationStatus, Message
 from app.schemas.chat import SendMessageDTO
-from app.schemas.portal import PortalConversationDTO, PortalMessageDTO
+from app.schemas.portal import PortalConversationDTO, PortalMessageDTO, portal_conversation_dto
 from app.security.rate_limit import rate_limit
+from app.services.assignment import notify_assigned
+from app.services.audit import AuditAction, record_audit
 from app.services.conversations import load_responder_conversation
 from app.services.pipeline import send_responder_message
 
-router = APIRouter(prefix="/portal/conversations", tags=["Conversatios"])
+router = APIRouter(prefix="/portal/conversations", tags=["portal"])
 
 
 def limit_portal_messages(
@@ -68,20 +70,8 @@ def get_conversation(
             )
         )
 
-    message_rows = db.scalars(messages.order_by(Message.created_at, Message.id)).all()
-    message_dtos = [PortalMessageDTO.from_message(message) for message in message_rows]
-
-    return PortalConversationDTO(
-        conversation_id=conversation.id,
-        label="Texter"
-        if conversation.label_number is None
-        else f"Texter {conversation.label_number}",
-        channel=conversation.channel,
-        status=conversation.status,
-        opened_at=conversation.opened_at,
-        closed_at=conversation.closed_at,
-        messages=message_dtos,
-    )
+    message_rows = list(db.scalars(messages.order_by(Message.created_at, Message.id)))
+    return portal_conversation_dto(db, conversation, message_rows)
 
 
 @router.post(
@@ -143,4 +133,57 @@ def end_conversation(
                 },
             )
 
+    db.commit()
+
+
+@router.post("/{id}/take-over", status_code=204)
+def take_over_conversation(
+    id: uuid.UUID,
+    account: Annotated[Account, Depends(require_on_shift)],
+    db: Annotated[Session, Depends(get_db)],
+) -> None:
+    """A shift lead takes over an open conversation (TDD 4.6.6).
+
+    The student sees no change: texters never learn who is responding.
+    """
+    if account.role != AccountRole.COORDINATOR:
+        raise AppError(403, "coordinator_required", "Only a shift lead can take over a chat.")
+    now = datetime.now(UTC)
+    conversation = db.scalar(
+        select(Conversation)
+        .where(Conversation.id == id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if conversation is None:
+        raise AppError(404, "conversation_not_found", "Conversation not found.")
+    if conversation.status == ConversationStatus.CLOSED:
+        raise AppError(409, "conversation_closed", "Conversation already closed.")
+    previous = conversation.assigned_account_id
+    if previous == account.id:
+        return
+
+    conversation.assigned_account_id = account.id
+    conversation.assigned_at = now
+    conversation.status = ConversationStatus.ACTIVE
+    db.flush()
+    if previous is not None:
+        # Drops it from the previous responder's inbox and closes their view of it.
+        publish_after_commit(
+            db,
+            portal_topic(previous),
+            {
+                "type": CONVERSATION_UPDATED,
+                "data": {"conversation_id": str(conversation.id), "reassigned": True},
+            },
+        )
+    notify_assigned(db, conversation, account)
+    record_audit(
+        db,
+        actor_id=account.id,
+        action=AuditAction.CONVERSATION_TAKE_OVER,
+        target_type="conversation",
+        target_id=conversation.id,
+        details={"from_account_id": str(previous) if previous else None},
+    )
     db.commit()

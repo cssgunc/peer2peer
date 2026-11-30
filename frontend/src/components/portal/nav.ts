@@ -47,8 +47,13 @@ export const portalNav: PortalNavItem[] = [
     coordinatorOnly: true,
   },
   {
-    label: "Escalations",
-    href: "/portal/admin/escalations",
+    label: "Live chats",
+    href: "/portal/admin/live",
+    coordinatorOnly: true,
+  },
+  {
+    label: "Records",
+    href: "/portal/admin/records",
     coordinatorOnly: true,
   },
 ];

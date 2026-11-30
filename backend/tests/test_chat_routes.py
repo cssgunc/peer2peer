@@ -70,10 +70,17 @@ def published(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Event]]:
     return sent
 
 
-def start_session(client: TestClient) -> dict[str, str]:
+def start_session(client: TestClient, *, open_conversation: bool = True) -> dict[str, str]:
+    """A chat token, by default with its conversation opened through the pre-chat form."""
     response = client.post("/api/chat/sessions")
     assert response.status_code == 201
-    return {"Authorization": f"Bearer {response.json()['token']}"}
+    headers = {"Authorization": f"Bearer {response.json()['token']}"}
+    if open_conversation:
+        opened = client.post(
+            "/api/chat/conversation", headers=headers, json={"is_unc_student": True}
+        )
+        assert opened.status_code == 201, opened.text
+    return headers
 
 
 def test_session_returns_a_token_and_stores_only_its_hash(
@@ -95,14 +102,16 @@ def test_session_returns_a_token_and_stores_only_its_hash(
     assert db.scalar(select(func.count()).select_from(Conversation)) == 0
 
 
-def test_no_conversation_before_the_first_message(chat_client: TestClient) -> None:
-    response = chat_client.get("/api/chat/conversation", headers=start_session(chat_client))
+def test_no_conversation_before_the_pre_chat_form(chat_client: TestClient) -> None:
+    response = chat_client.get(
+        "/api/chat/conversation", headers=start_session(chat_client, open_conversation=False)
+    )
 
     assert response.status_code == 404
     assert response.json()["code"] == "no_conversation"
 
 
-def test_first_message_opens_a_conversation_and_later_messages_join_it(
+def test_messages_join_the_conversation_opened_by_the_pre_chat_form(
     chat_client: TestClient, db: Session, responder: Account
 ) -> None:
     headers = start_session(chat_client)
@@ -124,6 +133,8 @@ def test_first_message_opens_a_conversation_and_later_messages_join_it(
     assert response.json() == {
         "id": str(conversation.id),
         "status": "active",
+        "closed_by": None,
+        "survey_submitted": False,
         "messages": [first.json(), second.json()],
     }
 
@@ -160,10 +171,7 @@ def test_texters_cannot_read_each_others_conversations_or_cursors(chat_client: T
     first, second = start_session(chat_client), start_session(chat_client)
     private = chat_client.post("/api/chat/messages", headers=first, json={"body": "private"})
     assert private.status_code == 201
-    assert (
-        chat_client.get("/api/chat/conversation", headers=second).json()["code"]
-        == "no_conversation"
-    )
+    assert chat_client.get("/api/chat/conversation", headers=second).json()["messages"] == []
     own = chat_client.post("/api/chat/messages", headers=second, json={"body": "my own chat"})
     assert own.status_code == 201
     response = chat_client.get("/api/chat/conversation", headers=second)
@@ -280,7 +288,7 @@ def test_ending_closes_chat_revokes_token_and_publishes_after_commit(
 def test_ending_before_any_message_still_revokes_the_token(
     chat_client: TestClient, db: Session
 ) -> None:
-    headers = start_session(chat_client)
+    headers = start_session(chat_client, open_conversation=False)
     assert chat_client.post("/api/chat/conversation/end", headers=headers).status_code == 204
     assert db.scalars(select(Texter)).one().revoked_at is not None
     assert chat_client.get("/api/chat/conversation", headers=headers).status_code == 401
@@ -290,7 +298,7 @@ def test_ending_before_any_message_still_revokes_the_token(
 def test_ending_an_unassigned_conversation(
     chat_client: TestClient, db: Session, published: list[tuple[str, Event]], already_closed: bool
 ) -> None:
-    headers = start_session(chat_client)
+    headers = start_session(chat_client, open_conversation=False)
     texter = db.scalars(select(Texter)).one()
     now = datetime.now(UTC)
     conversation = Conversation(
@@ -341,7 +349,7 @@ def test_failed_end_rolls_back_revocation_and_drops_the_close_event(
     assert chat_client.get("/api/chat/conversation", headers=headers).status_code == 200
 
 
-def test_responder_close_allows_a_new_conversation_with_the_same_texter(
+def test_after_a_responder_closes_the_token_cannot_message_or_reopen(
     chat_client: TestClient, db: Session
 ) -> None:
     headers = start_session(chat_client)
@@ -354,15 +362,21 @@ def test_responder_close_allows_a_new_conversation_with_the_same_texter(
     first.closed_by = ClosedBy.RESPONDER
     first.closed_at = datetime.now(UTC)
     db.commit()
-    assert chat_client.get("/api/chat/conversation", headers=headers).json()["status"] == "closed"
-
-    response = chat_client.post("/api/chat/messages", headers=headers, json={"body": "back again"})
-    assert response.status_code == 201
     latest = chat_client.get("/api/chat/conversation", headers=headers).json()
-    assert latest["id"] != str(first.id)
-    assert latest["messages"] == [response.json()]
-    assert db.scalar(select(func.count()).select_from(Texter)) == 1
-    assert db.scalars(select(Texter)).one().revoked_at is None
+    assert latest["status"] == "closed"
+    assert latest["closed_by"] == "responder"
+    assert latest["survey_submitted"] is False
+
+    # Starting again takes a new token, so the two conversations can't be linked.
+    response = chat_client.post("/api/chat/messages", headers=headers, json={"body": "back again"})
+    assert response.status_code == 409
+    assert response.json()["code"] == "no_open_conversation"
+    reopened = chat_client.post(
+        "/api/chat/conversation", headers=headers, json={"is_unc_student": True}
+    )
+    assert reopened.status_code == 409
+    assert reopened.json()["code"] == "conversation_exists"
+    assert db.scalar(select(func.count()).select_from(Conversation)) == 1
 
 
 @pytest.mark.parametrize("body", ["", " \n\t ", "x" * 2001, "  " + "x" * 2001 + "  "])
@@ -434,7 +448,7 @@ def test_responses_expose_only_chat_fields(
 
     response = chat_client.get("/api/chat/conversation", headers=headers)
     payload = response.json()
-    assert set(payload) == {"id", "status", "messages"}
+    assert set(payload) == {"id", "status", "closed_by", "survey_submitted", "messages"}
     assert [m["sender"] for m in payload["messages"]] == ["texter", "responder"]
     assert all(set(m) == {"id", "sender", "body", "created_at"} for m in payload["messages"])
     texter = db.scalars(select(Texter)).one()

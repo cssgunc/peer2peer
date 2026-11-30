@@ -13,8 +13,7 @@ from app.models import (
     Conversation,
     ConversationReport,
     ConversationStatus,
-    Escalation,
-    EscalationStatus,
+    ExitSurvey,
     FeedbackSubmission,
     Message,
     MessageSender,
@@ -22,6 +21,7 @@ from app.models import (
     ReportOptionKind,
     Texter,
 )
+from app.security.encryption import KeyPurpose, encrypt
 from app.services.site_settings import set_setting
 from tests.test_sessions import make_account
 
@@ -74,17 +74,6 @@ def message_count(db: Session, conversation: Conversation) -> int:
     ).one()
 
 
-def make_escalation(
-    db: Session, conversation: Conversation, account: Account, status: EscalationStatus
-) -> Escalation:
-    escalation = Escalation(
-        conversation_id=conversation.id, created_by_account_id=account.id, status=status
-    )
-    db.add(escalation)
-    db.flush()
-    return escalation
-
-
 def make_auth_session(db: Session, account: Account, expires_at: datetime) -> AuthSession:
     session = AuthSession(
         account_id=account.id,
@@ -126,22 +115,21 @@ def test_retention_period_comes_from_the_setting(db: Session) -> None:
     assert message_count(db, conversation) == 0
 
 
-def test_open_escalation_keeps_messages_until_it_closes(db: Session) -> None:
-    account = make_account(db)
-    texter = make_texter(db)
-    conversation = make_closed_conversation(db, MESSAGE_CUTOFF - timedelta(days=1), texter)
-    escalation = make_escalation(db, conversation, account, EscalationStatus.HANDED_OFF)
-
-    assert purge_expired_content(db, NOW) == 0
-    db.refresh(conversation)
-    assert message_count(db, conversation) == 2
-    assert conversation.texter_id == texter.id
-    assert conversation.messages_purged_at is None
-
-    escalation.status = EscalationStatus.CLOSED
+def test_nickname_is_deleted_with_the_messages(db: Session) -> None:
+    conversation = make_closed_conversation(db, MESSAGE_CUTOFF - timedelta(days=1))
+    conversation.nickname_ciphertext, conversation.nickname_key_version = encrypt(
+        "Sam", KeyPurpose.MESSAGE
+    )
+    conversation.has_used_before = True
     db.flush()
+
     assert purge_expired_content(db, NOW) == 1
-    assert message_count(db, conversation) == 0
+
+    db.refresh(conversation)
+    assert conversation.nickname_ciphertext is None
+    assert conversation.nickname_key_version is None
+    # Not identifying, so analytics keep it.
+    assert conversation.has_used_before is True
 
 
 def test_conversation_and_report_rows_survive(db: Session) -> None:
@@ -156,10 +144,12 @@ def test_conversation_and_report_rows_survive(db: Session) -> None:
         conversation_id=conversation.id,
         account_id=account.id,
         outcome_id=outcome.id,
-        confidence=4,
+        went_well=4,
+        wellbeing=4,
         submitted_at=MESSAGE_CUTOFF,
     )
-    db.add(report)
+    survey = ExitSurvey(conversation_id=conversation.id, helpfulness=5, submitted_at=NOW)
+    db.add_all([report, survey])
     db.flush()
 
     assert purge_expired_content(db, NOW) == 1
@@ -168,6 +158,7 @@ def test_conversation_and_report_rows_survive(db: Session) -> None:
     assert conversation.message_count == 2
     assert conversation.closed_at == MESSAGE_CUTOFF - timedelta(days=1)
     assert db.get(ConversationReport, report.id) is not None
+    assert db.get(ExitSurvey, survey.id) is not None
 
 
 def test_texter_with_another_live_conversation_is_kept(db: Session) -> None:

@@ -1,39 +1,56 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
+import Markdown from "@/components/content/Markdown";
 
 import type { ChatPhase, ChatState } from "./chatReducer";
+import ClosingScreen from "./ClosingScreen";
 import Composer from "./Composer";
+import EmergencyResources, {
+  type EmergencyResource,
+} from "./EmergencyResources";
 import EndConversationDialog from "./EndConversationDialog";
 import MessageList from "./MessageList";
-import PreChatNotice from "./PreChatNotice";
+import PreChatForm from "./PreChatForm";
+import type { Intake, SurveyAnswers } from "./useChat";
+
+/** Editable copy for each screen (content blocks `chat.notice`, `chat.waiting`, `chat.closing`). */
+export type ChatContent = {
+  notice: string;
+  waiting: string;
+  closing: string;
+};
 
 export type ChatWindowProps = {
   state: ChatState;
-  /** The `chat.notice` Markdown shown before the first message. */
-  notice: string;
-  onStart: () => void;
+  content: ChatContent;
+  resources: EmergencyResource[];
+  onStart: (intake: Intake) => Promise<boolean>;
   onSend: (body: string) => void;
   onRetry: (tempId: string) => void;
   onEnd: () => void;
+  onSurvey: (answers: SurveyAnswers | null) => Promise<boolean>;
   onStartOver: () => void;
 };
 
 const PLACEHOLDERS: Partial<Record<ChatPhase, string>> = {
-  connecting: "Waiting for a peer responder…",
+  connecting: "Connecting…",
   ended: "This conversation has ended",
 };
 
+/** Pre-chat form → waiting → chat → closing screen and survey (TDD 4.3.1). */
 export default function ChatWindow({
   state,
-  notice,
+  content,
+  resources,
   onStart,
   onSend,
   onRetry,
   onEnd,
+  onSurvey,
   onStartOver,
 }: ChatWindowProps) {
-  const { phase, messages, error } = state;
+  const { phase, messages, error, assigned } = state;
+  const waiting = phase === "active" && !assigned;
 
   return (
     <section
@@ -42,19 +59,27 @@ export default function ChatWindow({
     >
       <header className="flex items-center justify-between gap-2 border-b border-border p-3">
         <h2 className="font-semibold">Peer2Peer chat</h2>
-        {(phase === "connecting" || phase === "active") && (
-          <EndConversationDialog onConfirm={onEnd} />
-        )}
+        {phase === "active" && <EndConversationDialog onConfirm={onEnd} />}
       </header>
 
       {phase === "notice" ? (
-        <PreChatNotice notice={notice} onStart={onStart} />
+        <PreChatForm
+          notice={content.notice}
+          resources={resources}
+          onStart={onStart}
+        />
       ) : (
         <>
           {phase === "connecting" && (
             <p role="status" className="p-3 text-center text-sm">
-              Connecting you with a peer responder…
+              Connecting…
             </p>
+          )}
+          {waiting && (
+            <div role="status" className="space-y-3 p-4">
+              <Markdown>{content.waiting}</Markdown>
+              <EmergencyResources resources={resources} />
+            </div>
           )}
           <MessageList messages={messages} onRetry={onRetry} />
           {error && (
@@ -62,28 +87,28 @@ export default function ChatWindow({
               {error}
             </p>
           )}
-          {phase === "ended" && <EndedNotice onStartOver={onStartOver} />}
-          <Composer
-            onSend={onSend}
-            disabled={phase !== "active"}
-            placeholder={PLACEHOLDERS[phase]}
-          />
+          {phase === "ended" ? (
+            <ClosingScreen
+              closedBy={state.closedBy}
+              surveyDone={state.surveyDone}
+              closingMessage={content.closing}
+              resources={resources}
+              onSurvey={onSurvey}
+              onStartOver={onStartOver}
+            />
+          ) : (
+            <Composer
+              onSend={onSend}
+              disabled={phase !== "active"}
+              placeholder={
+                waiting
+                  ? "You can start typing while you wait"
+                  : PLACEHOLDERS[phase]
+              }
+            />
+          )}
         </>
       )}
     </section>
-  );
-}
-
-function EndedNotice({ onStartOver }: { onStartOver: () => void }) {
-  return (
-    <div className="flex flex-col items-center gap-3 border-t border-border bg-muted p-4 text-center">
-      <p className="font-medium">This conversation has ended.</p>
-      <p className="text-sm">
-        If you are in danger, call <a href="tel:911">911</a>. For a crisis,
-        reach the Suicide &amp; Crisis Lifeline: <a href="tel:988">Call 988</a>{" "}
-        or <a href="sms:988">Text 988</a>.
-      </p>
-      <Button onClick={onStartOver}>Start a new conversation</Button>
-    </div>
   );
 }
