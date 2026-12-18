@@ -69,12 +69,20 @@ RUN install -d -m 0755 /etc/apt/keyrings \
 # uv (Python package manager), pinned via the image tag
 COPY --from=ghcr.io/astral-sh/uv:0.12.21 /uv /uvx /usr/local/bin/
 
-# Starship prompt and DigitalOcean CLI
+# Starship prompt and DigitalOcean CLI, straight from their GitHub releases.
+# GitHub intermittently drops connections, so every download retries, and each
+# goes to a file first so a retried transfer never hands tar a truncated stream.
+# (starship's install.sh is skipped because its internal curl does not retry.)
 ARG DOCTL_VERSION=1.175.0
-RUN curl -fsSL https://starship.rs/install.sh | sh -s -- --yes --bin-dir /usr/local/bin \
-    && arch="$(dpkg --print-architecture)" \
-    && curl -fsSL "https://github.com/digitalocean/doctl/releases/download/v${DOCTL_VERSION}/doctl-${DOCTL_VERSION}-linux-${arch}.tar.gz" \
-        | tar xz -C /usr/local/bin doctl
+ARG CURL_RETRY="--retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 20"
+RUN curl -fsSL $CURL_RETRY -o /tmp/starship.tar.gz \
+        "https://github.com/starship/starship/releases/latest/download/starship-$(uname -m)-unknown-linux-musl.tar.gz" \
+    && tar xzf /tmp/starship.tar.gz -C /usr/local/bin starship \
+    && curl -fsSL $CURL_RETRY -o /tmp/doctl.tar.gz \
+        "https://github.com/digitalocean/doctl/releases/download/v${DOCTL_VERSION}/doctl-${DOCTL_VERSION}-linux-$(dpkg --print-architecture).tar.gz" \
+    && tar xzf /tmp/doctl.tar.gz -C /usr/local/bin doctl \
+    && rm /tmp/starship.tar.gz /tmp/doctl.tar.gz \
+    && starship --version && doctl version
 
 # Codex CLI (the VS Code extension bundles its own, this is for the terminal)
 RUN npm install -g @openai/codex
