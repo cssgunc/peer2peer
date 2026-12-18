@@ -2,7 +2,7 @@
 
 | **Author**         | Caleb Han                                                          |
 | ------------------ | ------------------------------------------------------------------ |
-| **Last Updated**   | Nov 30, 2026                                                       |
+| **Last Updated**   | Dec 18, 2026                                                       |
 | **Status**         | Draft                                                              |
 | **Reviewers**      | Mason Mines                                                        |
 | **Relevant Links** | P/PS + Design: Peer2Peer · Peer2Peer Tech Spec · Prototype Site · Repo |
@@ -49,7 +49,7 @@ Each goal has a measurable check that doubles as an acceptance criterion.
 | G4 | Coordinator-managed content | Hours, stats, resources, FAQs, and crisis numbers editable in the portal; changes are live on the public site within 60 seconds |
 | G5 | Line and website analytics | Coordinators can see conversation counts, first-response time, conversation length, topic and resource trends, responder check-ins, exit-survey results, and site traffic, with no message content in any analytics store |
 | G6 | Data minimization | Message bodies are encrypted at rest and purged on the retention schedule; aggregate metrics survive the purge |
-| G7 | Stay within budget | Infrastructure ≈ $20/month plus domain (web chat); SMS costs track the P/PS estimates |
+| G7 | Stay within budget | Infrastructure ≈ $30/month plus domain (≈ $380/year) against a $500/year budget (see 4.11). SMS, if added later, is budgeted separately |
 
 ### 3.2 Non-Goals
 
@@ -232,10 +232,10 @@ The repo scaffold already pins the core stack. Additions are listed with their p
 
 **Deploy**
 - Containerization: Docker (dev container already in place)
-- Host: DigitalOcean App Platform (frontend service + backend service) and Managed PostgreSQL, HTTPS included
+- Host: DigitalOcean App Platform (frontend service + backend service) and Managed PostgreSQL, HTTPS included. Sizes and costs in 4.11
 - Backups: managed daily backups with 7-day point-in-time recovery
 - Web analytics: `!?` built in-house on the existing backend and DB, $0 extra and no service to hand off (open question 14)
-- Domain: `!!` reuse Peer2Peer's existing domain or register the .org from the quote
+- Domain: `✅` a new .org that Peer2Peer registers, with nameservers pointed at DigitalOcean DNS (see 4.11)
 
 ### 4.5 Data Model
 
@@ -926,12 +926,30 @@ Security headers on every response: `Strict-Transport-Security`, `Content-Securi
 
 ### 4.11 Deployment & Operations
 
-- **Environments:** local (dev container), `??` staging (a second, smaller App Platform app for Peer2Peer to review), production
-- **Secrets** (App Platform env vars): `DATABASE_URL`, `MESSAGE_KEY`, `IDENTITY_HMAC_KEY`, `REVALIDATE_SECRET`
+- **Environments:** local (dev container) and production. No staging `✅`: before launch, production doubles as the test environment (see 5.2)
+- **Accounts and billing:** Peer2Peer owns the DigitalOcean team (Owner, under a shared Peer2Peer email, with a second officer as backup Owner or Biller) and pays for it; CSSG developers are Members, who can deploy but can't see billing. Peer2Peer registers the domain under the same shared email with auto-renew on and points its nameservers at DigitalOcean, so DNS is managed in the team and nobody shares a registrar login. Handing off means Peer2Peer removes old Members and invites new ones
+- **Secrets** (App Platform env vars): `DATABASE_URL`, `MESSAGE_KEYS`, `REVALIDATE_SECRET` (set on both services). We generate them (`make secret`); they never go through email or chat
 - **Migrations** run as a pre-deploy job
 - **Backups:** managed daily + 7-day PITR. Note: backups contain encrypted message bodies, which expire with the retention window plus 7 days
-- **Monitoring:** App Platform health checks on `/api/health`; `??` uptime alert (free tier of an uptime service) to the Peer2Peer email, since a silent outage during a shift is the worst failure mode
+- **Monitoring:** App Platform health checks on `/api/health`; `??` uptime alert (free tier of an uptime service) to the Peer2Peer email, since a silent outage during a shift is the worst failure mode. No third-party error reporting: error trackers capture request data, which conflicts with G1
 - **Handoff:** `!!` who owns the platform after Spring 2027. The design favors managed services and few moving parts to keep that burden small
+
+**Budget** (DigitalOcean prices, Dec 2026)
+
+| Item | Size | Monthly | Annual |
+| ---- | ---- | ------- | ------ |
+| App Platform: frontend (Next.js) | Shared 1 vCPU, 1 GiB (fixed) | $10.00 | $120.00 |
+| App Platform: backend (FastAPI) | Shared 1 vCPU, 512 MiB | $5.00 | $60.00 |
+| Managed PostgreSQL | 1 GiB, single node | $15.00 | $180.00 |
+| .org domain | | | ~$19.00 |
+| HTTPS, DNS, backups (daily + 7-day PITR), bandwidth, uptime monitoring | | Included / free tier | $0 |
+| **Total** | | **$30.00 + domain** | **~$379.00** |
+
+- Recommended annual budget: **$500** (~$379 expected, plus ~$120 contingency for moving a service up one size, more database storage, or price changes)
+- The frontend's 1 GiB is an estimate; confirm it from real memory use after the first deploy
+- Usage barely moves the cost: 25 or several hundred conversations a month run on the same sizes
+- Not included: a high-availability database (~$60/month). At this scale a single node with PITR is the tradeoff: a node failure means a short outage, not data loss
+- Alternatives considered (Dec 2026): Render (~$58/month; developers can see billing unless on the $499/month plan), Fly.io (~$50–55/month with a PITR database; no DNS hosting), Railway (container Postgres; Oct 2026 security incident), Heroku (sustaining-engineering mode since Feb 2026). DigitalOcean is the cheapest option that keeps PITR and splits billing from deploy access
 
 ---
 
@@ -943,10 +961,10 @@ Development is complete by the end of Fall 2026. Spring 2027 is for testing, the
 
 | Phase | Scope | Target |
 | ----- | ----- | ------ |
-| 1a: Foundation | Repo, CI, dev container (done); accounts, sessions, and roles; content tables and coordinator CRUD API; deploy pipeline to DigitalOcean (production + `??` staging); visual design tokens (logo colors, contrast-checked) | Oct 1 – Oct 18 |
+| 1a: Foundation | Repo, CI, dev container (done); accounts, sessions, and roles; content tables and coordinator CRUD API; deploy pipeline to DigitalOcean; visual design tokens (logo colors, contrast-checked) | Oct 1 – Oct 18 |
 | 1b: Public site | All public pages; coordinator content editing UI; crisis footer; status banner (hours-based until 1c); launch countdown; web analytics; feedback form | Oct 19 – Nov 8 |
 | 1c: Line & portal | Web chat adapter; messaging pipeline and WebSockets; shifts, heartbeats, and live status; assignment; after-hours auto-reply; post-conversation form; guide panel; line analytics dashboard; retention job; Nov 16 chat spec (pre-chat form, exit survey, shift lead takeover, leadership records) | Nov 9 – Dec 6 (includes Thanksgiving break) |
-| Dev complete | Feature freeze. Everything in scope runs end to end on staging, with placeholder values wherever a Peer2Peer policy decision is still open | Dec 7 (last day of classes) |
+| Dev complete | Feature freeze. Everything in scope runs end to end, with placeholder values wherever a Peer2Peer policy decision is still open | Dec 7 (last day of classes) |
 
 - The public site can go live with the countdown once 1b ships and Peer2Peer's final copy is in `!?` (depends on the P/PS open decision about launching the site before the line)
 - Policy-dependent pieces (retention period, anonymity/safety FAQ copy) are built as settings, placeholders, or drafts in Fall, so Spring only has to fill in values, not write new features
@@ -956,7 +974,7 @@ Development is complete by the end of Fall 2026. Spring 2027 is for testing, the
 
 | Phase | Scope | Target |
 | ----- | ----- | ------ |
-| 2a: Integration & testing | Apply the final privacy policy; end-to-end tests; accessibility audit (WCAG 2.1 AA); security review; load test of the chat path; responder dry runs on staging during training | Jan 12 – Feb 7 |
+| 2a: Integration & testing | Apply the final privacy policy; end-to-end tests; accessibility audit (WCAG 2.1 AA); security review; load test of the chat path; responder dry runs on production during training (there's no staging); delete the test conversations, reports, and page views before 2b | Jan 12 – Feb 7 |
 | 2b: Soft launch | Trial with a small group (e.g. partner mental health organizations); fix issues; confirm real costs | Feb 8 – Mar 21 (includes spring break) |
 | 2c: Launch prep | Final fixes and copy; coordinator training on content editing and analytics; handoff docs and runbook | Mar 22 – Apr 4 |
 | Launch | Open to all UNC students | `!?` Early–mid April 2027, leaving several weeks of real usage with CSSG support before the semester ends |
@@ -967,7 +985,7 @@ These are the dates by which a Peer2Peer decision has to land to keep the schedu
 
 | Needed by | Decision | Why |
 | --------- | -------- | --- |
-| Oct 18 | Domain (#7) | Production deploy and HTTPS |
+| Jan 12 | Peer2Peer buys the domain, creates the DigitalOcean team, and points the nameservers at DigitalOcean (#7) | Production deploy and HTTPS; 2a's dry runs happen on production |
 | ~~Nov 8~~ | ~~SMS or in-website chat (#1)~~ | `✅` Web chat (Nov 16 spec) |
 | ~~Nov 8~~ | ~~After-hours behavior (#5)~~ | `✅` Auto-close (Nov 16 spec) |
 | Nov 8 | Final site copy | Public site goes live with the countdown. Peer2Peer is writing it; the prototype's wording is a placeholder |
@@ -985,7 +1003,7 @@ These are the dates by which a Peer2Peer decision has to land to keep the schedu
 | 4 | SMS only: store encrypted phone numbers ourselves, or let Twilio Conversations hold them | `✅` Moot (web chat) | — | — |
 | 5 | After-hours messages: auto-close vs. queue until next shift | `✅` Auto-close; every conversation also closes at closing time | Peer2Peer | — |
 | 6 | Open hours | `!!` Not final; the line likely closes around 1:00 am (past-midnight windows are supported) | Peer2Peer | Hours data |
-| 7 | Domain: existing or new .org | `!!` | Peer2Peer | Deploy |
+| 7 | Domain: existing or new .org | `✅` New .org, registered and paid for by Peer2Peer (4.11) | Peer2Peer | — |
 | 8 | Who maintains the platform after Spring 2027 | `!!` | Peer2Peer + CSSG | Handoff docs |
 | 9 | Idle timeout (30 min) and inactive-conversation auto-close | `✅` Conversations: check-in at 60 min without a student message, close at 90. `!?` Staff idle sign-out (30 min) still unconfirmed | Peer2Peer | Settings defaults |
 | 10 | Post-conversation form required before next conversation | `✅` Required before ending the shift, not before the next conversation | Peer2Peer | — |
@@ -997,7 +1015,7 @@ These are the dates by which a Peer2Peer decision has to land to keep the schedu
 | 16 | Scheduled jobs: App Platform job vs. in-process scheduler | `??` | CSSG | Retention, auto-close |
 | 17 | Coordinator MFA at launch or stretch | `??` | CSSG | 4.6.1 |
 | 18 | Turnstile on chat session creation | `??` | CSSG | 4.6.2 |
-| 19 | Staging environment (extra ~$20/month) | `??` | CSSG + Peer2Peer | 4.11 |
+| 19 | Staging environment | `✅` None. Production is the test environment until the soft launch | CSSG + Peer2Peer | — |
 | 20 | Report "Outcome" field: in the first spec, absent from Nov 16. Kept optional | `!?` | Peer2Peer | 4.3.2 |
 | 21 | "Online" banner from on-shift status rather than posted hours | `!?` | Peer2Peer | 4.6.5 |
 | 22 | Return visitors aren't measurable without cookies; report daily unique visitors instead | `!?` | Peer2Peer | 4.6.9 |
